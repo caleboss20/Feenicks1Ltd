@@ -7,6 +7,21 @@ Newest first. One entry per change.
 
 ---
 
+## 23 Dec 2026: part 5, how the backend code is organised
+
+- **What:** added [5-code-organisation.md](5-code-organisation.md): a modular
+  monolith with ten modules, the same five layers in each, the rule that
+  only `ledger` writes money, comment rules, owners and `CODEOWNERS`, the
+  ESLint border rule and decision records. Part 2 (2.5, 2.17) now points to
+  it; six words added to the word list.
+- **Why:** the code must stay understandable to a beginner and grow with
+  the company into several teams.
+- **Code changed:** none.
+- **Next:** build step 1, the empty house (folders, `platform/`, Supabase
+  clients, first migration, border rule).
+
+---
+
 ## 23 Dec 2026: the docs folder
 
 - **What:** created `docs/` with start-here, the frontend guide, the backend

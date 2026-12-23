@@ -177,7 +177,7 @@ export const POST = secureRoute({
 });
 ```
 
-`secureRoute` is written **once**, in `src/server/http/secureRoute.ts`, and
+`secureRoute` is written **once**, in `src/server/platform/http/secureRoute.ts`, and
 tested on its own. Its parts:
 
 | Part | Job | When it says no |
@@ -416,21 +416,14 @@ Production data is never copied to the other two.
 
 ## 2.17 Where the backend code will live
 
-```
-src/
-├── app/api/…            the API routes (thin: they call secureRoute and a server function)
-├── server/              ⚠️ server-only code (each file starts with import "server-only")
-│   ├── http/            secureRoute, guard, rate limit, errors
-│   ├── db/              the Supabase clients (user and service role)
-│   ├── ledger/          posting and reading money movements
-│   ├── providers/       payment, SMS, email: each behind our own interface
-│   └── audit/           the audit log
-└── supabase/migrations/ the SQL that creates each table, one dated file per change
-```
+In short: `src/app/api/` holds thin route files, and the real code lives in
+`src/server/`, split into **modules** (identity, kyc, products, ledger,
+payments, withdrawals, returns, documents, engagement, ops), shared
+**platform** parts (`secureRoute`, audit log, rate limits) and **providers**
+behind our own interface. Table changes live in `supabase/migrations/`.
 
-Providers sit behind **our own interface** (e.g. `PaymentProvider.charge()`),
-so switching from Hubtel to Paystack, or adding a provider for another
-country, means writing one new file, not changing the app.
+The full layout, the layers inside each module, the comment rules and how
+it grows with teams are in [part 5](5-code-organisation.md).
 
 ---
 

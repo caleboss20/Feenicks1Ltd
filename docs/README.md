@@ -13,8 +13,9 @@
 | 2 | [2-backend-architecture.md](2-backend-architecture.md) | The backend we are building on Supabase: requests, login, the proxy, the database, money |
 | 3 | [3-security-owasp.md](3-security-owasp.md) | How we protect users and money, checked against the OWASP Top 10 (2025) |
 | 4 | [4-decisions.md](4-decisions.md) | What has been decided, what is still open, and who decides it |
-| 5 | [words.md](words.md) | Every technical word used in these docs, in plain English |
-| 6 | [build-log.md](build-log.md) | A dated record of each backend change: what, why, and how it was checked |
+| 5 | [5-code-organisation.md](5-code-organisation.md) | How the backend code is laid out: modules, layers, comments, and how it grows with teams |
+| 6 | [words.md](words.md) | Every technical word used in these docs, in plain English |
+| 7 | [build-log.md](build-log.md) | A dated record of each backend change: what, why, and how it was checked |
 
 ## Three rules for this project
 

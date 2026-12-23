@@ -16,16 +16,19 @@
 | **Backend** | The part of the app that runs on our server: data, rules, money |
 | **bigint** | A database column type for very large whole numbers. We store pesewas in it |
 | **Bucket** | A folder in Supabase Storage with its own access rules |
+| **CODEOWNERS** | A GitHub file that names who must review changes to each folder |
 | **Clickjacking** | Showing our page invisibly inside another site so the user clicks our buttons without knowing |
 | **Cookie** | A small piece of data the browser keeps and sends back to our server with each request |
 | **CSP (Content Security Policy)** | A header that tells the browser which scripts and sources a page may use |
 | **CSRF** | Cross-site request forgery: a fake website making your browser send a request to our site as you |
 | **Custodian** | A bank that holds investors' money and assets, kept apart from the company's own money |
 | **Database transaction** | A group of database changes that all happen, or none do. Money never half-moves |
+| **Decision record** | A short file saying what was decided, when, and why, kept in `docs/decisions/` |
 | **Defence in depth** | Several layers of protection, so one failure doesn't open everything |
 | **Demo mode** | The switch that makes the app work with no server, keeping pretend accounts in the browser |
 | **Double entry** | Writing every money movement twice: out of one account, into another. Debits always equal credits |
 | **Endpoint** | Same as API route: one address on the server |
+| **ESLint** | A tool that reads the code and flags mistakes or broken house rules, such as an import across a module border |
 | **Environment variable (env)** | A setting kept outside the code, like a key or a URL, in `.env.local` or on Vercel |
 | **Fail closed** | When something is unclear or breaks, the answer is "no" rather than "yes" |
 | **Frontend** | The part of the app on the phone: screens and buttons |
@@ -39,6 +42,10 @@
 | **Ledger** | The list of every money movement. Balances are added up from it |
 | **localStorage** | Storage inside the browser on one device. Anyone using that device can read and change it |
 | **Maker-checker** | One person prepares a money action, a different person approves it |
+| **Layer** | One level inside a module with one job: routes, schema, service, rules, repository |
+| **Microservices** | Splitting an app into many small apps that call each other over the network. Powerful for big companies, heavy for small teams |
+| **Modular monolith** | One app, deployed as one, but split inside into modules with strict borders |
+| **Module** | One "room" of the backend that owns one part of the business, e.g. `withdrawals` |
 | **Middleware / proxy** | Code that runs before every page or request. Next.js 16 calls it `proxy.ts` |
 | **Migration** | A dated SQL file that creates or changes database tables, kept in the code so every copy of the database matches |
 | **NAV (net asset value)** | The price of one share (unit) of a fund, worked out every day. GH₵ 1,000 at GH₵ 10 a unit buys 100 units |
@@ -53,6 +60,7 @@
 | **Reconciliation** | Comparing our records with the bank's or provider's every day to catch any difference |
 | **RLS (row-level security)** | Rules inside Postgres that decide which rows each user can see or change |
 | **Route group** | A Next.js folder in brackets, like `(auth)`, that groups pages without appearing in the URL |
+| **Repository (code)** | The one file in a module that reads and writes its database tables. (Not the same as a GitHub repository) |
 | **Salt** | Random data added to a password before hashing, so two equal passwords get different hashes |
 | **SameSite** | A cookie setting that stops other websites from sending our cookie with their requests |
 | **Service file** | A `…Service.ts` file: the only place screens ask for data |
