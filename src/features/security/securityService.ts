@@ -4,6 +4,7 @@ import * as demo from "@/demo/demoAccounts";
 import { recordSecurityEvent } from "./securityActivity";
 import { notify, notifySessionAccount } from "@/demo/demoNotifications";
 import { buildOtpAuthUri, generateTotpSecret, verifyTotp } from "@/lib/totp";
+import { postToApi } from "@/lib/apiClient";
 import { confirmWithDevice, createDeviceCredential, guessBiometricKind, randomChallenge } from "@/lib/webAuthn";
 
 /**
@@ -12,9 +13,21 @@ import { confirmWithDevice, createDeviceCredential, guessBiometricKind, randomCh
  *
  * In DEMO MODE (see config/demoMode.ts) every call succeeds, and the PIN
  * (hashed) and progress are saved in this browser (src/demo).
+ *
+ * With demo mode off, the PIN, the authenticator app and "finish setup" call
+ * our API (/api/security/…, /api/account/…, built in src/server/modules/identity).
+ * SMS codes, Forgot PIN and fingerprint wait for later steps and say so.
  */
 
 export type SecurityResult = { ok: true } | { ok: false; message: string };
+
+/** Our server's answer, narrowed to what the screens use. */
+function asSecurityResult(answer: { ok: boolean; message?: string }): SecurityResult {
+  return answer.ok ? { ok: true } : { ok: false, message: answer.message ?? "Something went wrong. Please try again in a moment." };
+}
+
+/** What live mode says for features that wait for an SMS provider or a later build step. */
+const NOT_AVAILABLE_YET: SecurityResult = { ok: false, message: "This isn't available yet. Please try again later." };
 
 /* ── Demo backend helpers ────────────────────────────────────────────── */
 
@@ -51,7 +64,7 @@ function finishSetup() {
  *   - lock PIN approval after a few wrong attempts
  */
 export async function createPin(pin: string): Promise<SecurityResult> {
-  // TODO(api): POST /api/security/pin  { pin }
+  // Live: POST /api/security/pin  { pin }. The server checks the rules again and keeps only an Argon2id hash.
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     const email = demo.getSessionEmail();
@@ -63,7 +76,7 @@ export async function createPin(pin: string): Promise<SecurityResult> {
     demo.markUnlocked();
     return { ok: true };
   }
-  return { ok: false, message: "Something went wrong. Please try again in a moment." };
+  return asSecurityResult(await postToApi("/api/security/pin", { pin }));
 }
 
 /**
@@ -76,12 +89,12 @@ export async function createPin(pin: string): Promise<SecurityResult> {
  *   - rate-limit sends (e.g. 1 per 60 s, 5 per hour) to stop SMS abuse
  */
 export async function sendTwoFactorSetupCode(): Promise<SecurityResult> {
-  // TODO(api): POST /api/security/two-factor/sms/start
+  // TODO(api): POST /api/security/two-factor/sms/start, once an SMS provider is chosen (docs/4-decisions.md).
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     return { ok: true };
   }
-  return { ok: false, message: "We couldn't send the code. Please try again in a moment." };
+  return NOT_AVAILABLE_YET;
 }
 
 /**
@@ -209,7 +222,7 @@ export async function disableBiometricUnlock(): Promise<SecurityResult> {
  *     (the screen's own counter is only a courtesy; it can be bypassed)
  */
 export async function verifyPin(pin: string): Promise<SecurityResult> {
-  // TODO(api): POST /api/security/pin/verify  { pin }
+  // Live: POST /api/security/pin/verify  { pin }. 5 wrong in a row → locked on the server.
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     const email = demo.getSessionEmail();
@@ -219,7 +232,7 @@ export async function verifyPin(pin: string): Promise<SecurityResult> {
     demo.markUnlocked();
     return { ok: true };
   }
-  return { ok: false, message: "Something went wrong. Please try again in a moment." };
+  return asSecurityResult(await postToApi("/api/security/pin/verify", { pin }));
 }
 
 /**
@@ -227,12 +240,12 @@ export async function verifyPin(pin: string): Promise<SecurityResult> {
  * chosen to skip it. From now on, log-in leads to Enter PIN → dashboard.
  */
 export async function completeAccountSetup(): Promise<SecurityResult> {
-  // TODO(api): POST /api/account/setup-complete
+  // Live: POST /api/account/setup-complete (the step moves to "complete" on the server).
   if (IS_DEMO_MODE) {
     finishSetup();
     return { ok: true };
   }
-  return { ok: false, message: "Something went wrong. Please try again in a moment." };
+  return asSecurityResult(await postToApi("/api/account/setup-complete"));
 }
 
 /** The ways a user can prove it's them (see ChooseTwoFactorMethodScreen). */
@@ -289,12 +302,13 @@ export type PinResetCodeResult = { ok: true; resetToken: string } | { ok: false;
  *   - rate-limit sends; codes single-use, expire after ~10 minutes
  */
 export async function requestPinResetCode(): Promise<SecurityResult> {
-  // TODO(api): POST /api/security/pin/reset/request
+  // TODO(api): POST /api/security/pin/reset/request, once an SMS provider is chosen (docs/4-decisions.md).
+  //   Until then a locked PIN stays locked in live mode. There is no back door around the lock.
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     return { ok: true };
   }
-  return { ok: false, message: "We couldn't send the code. Please try again in a moment." };
+  return NOT_AVAILABLE_YET;
 }
 
 /** Forgot PIN, step 2: checks the code; returns a one-time reset token. Demo accepts any code. */
@@ -353,7 +367,13 @@ export type AuthenticatorSetup = { secret: string; otpAuthUri: string };
  *   - never log it; show it only on this screen
  */
 export async function startAuthenticatorSetup(): Promise<AuthenticatorSetup> {
-  // TODO(api): POST /api/security/two-factor/authenticator/start → { secret, otpAuthUri }
+  // Live: POST /api/security/two-factor/authenticator/start → { secret, otpAuthUri }, made by
+  //   Supabase MFA. Needs the PIN in the last 5 minutes (it adds a way into the account).
+  if (!IS_DEMO_MODE) {
+    const answer = await postToApi<AuthenticatorSetup>("/api/security/two-factor/authenticator/start");
+    if (!answer.ok) throw new Error(answer.message);
+    return { secret: answer.secret, otpAuthUri: answer.otpAuthUri };
+  }
   const secret = generateTotpSecret();
   const accountName = demo.getSessionEmail() ?? "Feenicks1 account";
   return { secret, otpAuthUri: buildOtpAuthUri({ secret, accountName, issuer: "Feenicks1" }) };
@@ -364,7 +384,7 @@ export async function startAuthenticatorSetup(): Promise<AuthenticatorSetup> {
  * Correct → authenticator 2FA is on and registration is complete.
  */
 export async function confirmAuthenticatorSetup(secret: string, code: string): Promise<SecurityResult> {
-  // TODO(api): POST /api/security/two-factor/authenticator/confirm  { code }
+  // Live: POST /api/security/two-factor/authenticator/confirm  { code }
   //   (the server already holds the pending secret; it is never sent back).
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
@@ -386,5 +406,5 @@ export async function confirmAuthenticatorSetup(secret: string, code: string): P
     finishSetup();
     return { ok: true };
   }
-  return { ok: false, message: "Something went wrong. Please try again in a moment." };
+  return asSecurityResult(await postToApi("/api/security/two-factor/authenticator/confirm", { code }));
 }

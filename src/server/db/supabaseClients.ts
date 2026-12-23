@@ -4,6 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { readServerConfig } from "@/server/platform/config/serverConfig";
+import { SESSION_ONLY_COOKIE, sessionCookieOptions } from "./sessionCookies";
 
 /**
  * The two ways our server talks to Supabase. Only files in src/server use them.
@@ -34,14 +35,31 @@ export async function supabaseAsUser(): Promise<SupabaseClient | null> {
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll: (cookiesToSet) => {
+        // "Remember me" not ticked → the login cookie ends with the browser (sessionCookies.ts).
+        const sessionOnly = cookieStore.has(SESSION_ONLY_COOKIE);
         try {
-          for (const { name, value, options } of cookiesToSet) cookieStore.set(name, value, options);
+          for (const { name, value, options } of cookiesToSet) {
+            cookieStore.set(name, value, sessionCookieOptions(options, sessionOnly));
+          }
         } catch {
           // Called from a place that can't set cookies (a Server Component).
           // Safe to ignore: proxy.ts refreshes the session cookie on every request.
         }
       },
     },
+  });
+}
+
+/**
+ * Supabase with the publishable key and NO cookies: for a one-off check whose
+ * session must not become the browser's login, such as the password-reset
+ * code (identity.service.ts keeps that session in its own short cookie).
+ */
+export function supabaseWithoutCookies(): SupabaseClient | null {
+  const { supabase } = readServerConfig();
+  if (!supabase) return null;
+  return createClient(supabase.url, supabase.publishableKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }
 

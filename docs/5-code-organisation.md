@@ -7,10 +7,10 @@
 > a small team. If one room gets very busy one day, it can move into its own
 > building without rebuilding the others.
 
-**Status:** build step 1 is **done**. The ten module folders exist (each
-with a `README.md`, no code yet), `platform/` and `db/` are written and
-tested, the ESLint border rules are on, and `.github/CODEOWNERS` names the
-owners. `identity` is the first module to be filled in (build step 2).
+**Status:** build steps 1 and 2 are **done**. The ten module folders exist
+(each with a `README.md`), `platform/` and `db/` are written and tested, the
+ESLint border rules are on, and `.github/CODEOWNERS` names the owners.
+`identity` is the first module filled in (5.9); `kyc` is next (build step 3).
 
 ---
 
@@ -209,7 +209,34 @@ import "server-only";
 | `.github/CODEOWNERS` | Who reviews which folder |
 | `*.test.ts` beside each platform file, `vitest.config.mts` | 31 tests, run with `npm test` |
 
-Next, build step 2 fills in the first room: `identity`.
+---
+
+## 5.9 Build step 2: the first room, `identity`
+
+| File | What it does |
+|---|---|
+| `src/server/modules/identity/identity.routes.ts` | 14 routes, each a `secureRoute` with its own rate limit |
+| `src/server/modules/identity/identity.schema.ts` | Valid input; reuses `authValidation.ts` so the password rules match the screens |
+| `src/server/modules/identity/identity.service.ts` | Sign-up, codes, log-in, two-step, log-out, password reset, PIN, finish setup |
+| `src/server/modules/identity/identity.rules.ts` | Pure rules; reuses `pinValidation.ts` and `accountProgress.ts` |
+| `src/server/modules/identity/identity.pinHash.ts` | Argon2id hashing |
+| `src/server/modules/identity/identity.repository.ts` | The only file that talks to Supabase |
+| `src/server/modules/identity/index.ts` | The front door |
+| `src/app/api/auth/…`, `src/app/api/security/…`, `src/app/api/account/…` | Thin route files, one line each |
+| `src/server/db/sessionCookies.ts` | "Remember me": the login cookie ends with the browser when it isn't ticked |
+| `src/lib/apiClient.ts` | How the `…Service.ts` files call our API when demo mode is off |
+| `supabase/migrations/20261223000002_identity.sql` | `profiles`, `security_settings` and their functions |
+| `supabase/tests/identity_rls.test.sql` | The privacy test: Kofi can't read Ama's rows |
+
+**How the screens connect:** each `…Service.ts` function keeps its demo
+branch exactly as it was. Below it, the live branch calls the API through
+`postToApi`, and the answer has the shape the screen already expects.
+Demo mode on → nothing changes. Demo mode off → the real server.
+
+**Still in demo only:** `useCurrentAccount` (who is logged in, read by the
+screens) reads the demo store. Until it reads the server (a `GET /api/me`
+route, with the profile in a later step), a live log-in can't open the
+logged-in screens yet.
 
 Each step updates these docs and the [build log](build-log.md), and is
 pushed to GitHub.

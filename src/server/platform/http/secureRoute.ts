@@ -20,13 +20,19 @@ import {
  *                     site, which blocks other websites forging requests (CSRF)
  *   2. Input          the body must be JSON, small, and match the route's zod schema
  *   3. Who is it?     the logged-in user, from the secure session cookie
- *   4. Rate limit     at most N tries in a time window, per user or per IP address
- *   5. Do the work    the route's own `handle` function
- *   6. Errors         expected problems → their plain message; anything else →
+ *   4. Two-step?      ON BY DEFAULT for every logged-in route: a user who turned on
+ *                     two-step login must have entered their code in this session
+ *                     (Supabase "AAL2"). Only the route that checks that code opts out.
+ *   5. Recent PIN?    (option `recentPin`) the PIN was entered in the last 5 minutes
+ *   6. Rate limit     at most N tries in a time window, per user or per IP address
+ *   7. Do the work    the route's own `handle` function
+ *   8. Errors         expected problems → their plain message; anything else →
  *                     "Something went wrong (ref K7Q2M9XD)", details only in our logs
  *
- * Coming in build step 2 (identity): two-step level (AAL2) and "PIN entered in
- * the last 5 minutes" checks, added here as options so every money route gets them.
+ * Secure by default: a new route that forgets to ask still gets the two-step
+ * check, because the safe choice is the one you get without writing anything.
+ * Every money route adds `recentPin: true`. Skipping a screen on the phone
+ * never skips a check (OWASP A01, A07).
  *
  * The outside connections (session, rate-limit counter, error log) are passed
  * in as `SecureRouteDependencies`, so tests can use fakes. Real routes use
@@ -36,6 +42,12 @@ import {
 /** Largest request body we accept. Our requests are small forms; anything bigger is refused (OWASP A06). */
 export const MAX_BODY_BYTES = 16 * 1024;
 
+/**
+ * How long a correct PIN counts as "recent": 5 minutes (docs/2-backend-architecture.md, 2.3).
+ * After that, a money action asks for the PIN again.
+ */
+export const RECENT_PIN_SECONDS = 5 * 60;
+
 /** Methods that change something, so they need the same-site check and may carry a body. */
 const CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -43,6 +55,9 @@ export type AuthenticatedUser = {
   id: string;
   email: string | null;
 };
+
+/** Supabase's session levels: aal1 = password only, aal2 = password and a second factor. */
+export type AssuranceLevel = "aal1" | "aal2" | null;
 
 export type RateLimitRule = {
   /** How many tries are allowed in the window. */
@@ -70,6 +85,16 @@ export type SecureRouteOptions<Input> = {
   name: string;
   /** "required": only logged-in users. "none": anyone (keep these few and harmless). */
   auth: "required" | "none";
+  /**
+   * Two-step check, on by default when auth is "required": if the user has
+   * turned on two-step login (an authenticator app), this session must have
+   * passed it (AAL2). "not-checked" is ONLY for the route where the two-step
+   * code itself is entered (POST /api/auth/login/verify); a code review must
+   * refuse it anywhere else.
+   */
+  twoStep?: "aal2-if-enrolled" | "not-checked";
+  /** true: the PIN must have been entered in the last 5 minutes (RECENT_PIN_SECONDS). Needs auth "required". */
+  recentPin?: boolean;
   /** The zod schema for the JSON body. Leave out for routes without a body. */
   input?: z.ZodType<Input>;
   rateLimit?: RateLimitRule;
@@ -79,6 +104,16 @@ export type SecureRouteOptions<Input> = {
 export type SecureRouteDependencies = {
   /** The logged-in user from the session cookie, or null. Throws ExpectedProblem(503) if the backend isn't set up. */
   currentUser: () => Promise<AuthenticatedUser | null>;
+  /**
+   * The session's assurance level from Supabase: `current` is what this
+   * session has proved, `next` is what the user could reach. A user with two-step
+   * on who only typed the password has current "aal1", next "aal2".
+   */
+  assuranceLevel: () => Promise<{ current: AssuranceLevel; next: AssuranceLevel }>;
+  /** When this user last entered the right PIN, or null if never (or after a reset). */
+  pinVerifiedAt: (userId: string) => Promise<Date | null>;
+  /** The time now, in ms. Tests pass a fixed clock. */
+  now?: () => number;
   /** Counts one try; returns false if the limit is reached. */
   takeRateLimitToken: (key: string, rule: RateLimitRule) => Promise<boolean>;
   /** Records an unexpected error for developers. Never shown to users. */
@@ -89,6 +124,11 @@ export type RouteHandler = (request: Request, routeContext?: unknown) => Promise
 
 export function createSecureRoute(dependencies: SecureRouteDependencies) {
   return function secureRoute<Input = undefined>(options: SecureRouteOptions<Input>): RouteHandler {
+    // A mistake in how the route is written, caught as soon as the file loads.
+    if ((options.twoStep === "aal2-if-enrolled" || options.recentPin) && options.auth !== "required") {
+      throw new Error(`secureRoute ${options.name}: twoStep and recentPin need auth "required".`);
+    }
+    const checksTwoStep = options.auth === "required" && options.twoStep !== "not-checked";
     return async (request, routeContext) => {
       const requestId = newReference();
       try {
@@ -103,6 +143,22 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
         const user = needsUser ? await dependencies.currentUser() : null;
         if (options.auth === "required" && !user) {
           throw new ExpectedProblem(HTTP_STATUS.unauthorized, COMMON_MESSAGES.notLoggedIn);
+        }
+
+        if (checksTwoStep) {
+          const level = await dependencies.assuranceLevel();
+          // Two-step turned on but not done in this session → no. Unknown level → no (fail closed).
+          if (level.current === null || (level.next === "aal2" && level.current !== "aal2")) {
+            throw new ExpectedProblem(HTTP_STATUS.unauthorized, COMMON_MESSAGES.twoStepNeeded);
+          }
+        }
+
+        if (options.recentPin && user) {
+          const enteredAt = await dependencies.pinVerifiedAt(user.id);
+          const now = dependencies.now?.() ?? Date.now();
+          if (!enteredAt || now - enteredAt.getTime() > RECENT_PIN_SECONDS * 1000) {
+            throw new ExpectedProblem(HTTP_STATUS.forbidden, COMMON_MESSAGES.pinNeeded);
+          }
         }
 
         if (options.rateLimit) {

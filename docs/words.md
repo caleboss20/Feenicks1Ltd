@@ -6,6 +6,7 @@
 | Word | What it means |
 |---|---|
 | **AAL1 / AAL2** | Supabase's "assurance level" for a login. AAL1: the password was right. AAL2: the password and a second code were right |
+| **Account enumeration** | Finding out who has an account by watching how a site answers ("no such email"). We answer the same way either way |
 | **APP_ENV** | Our setting that says which copy of the app is running: `local`, `staging` or `production`. Production is the strictest |
 | **API** | A set of addresses on our server that the app calls to ask for something or to do something, e.g. `POST /api/withdrawals` |
 | **API route** | One of those addresses, written as a small function in `src/app/api/` |
@@ -13,6 +14,7 @@
 | **ASVS** | OWASP's Application Security Verification Standard: a detailed checklist of security requirements, in levels 1 to 3 |
 | **Audit log** | A record of every important action (who, what, when, where) that is never edited |
 | **Authentication** | Proving who you are (password, code, PIN) |
+| **Authenticator app** | An app such as Google Authenticator that shows a new 6-digit code every 30 seconds, used for two-step login (see TOTP) |
 | **Authorization** | Deciding what you're allowed to do once we know who you are |
 | **Backend** | The part of the app that runs on our server: data, rules, money |
 | **bigint** | A database column type for very large whole numbers. We store pesewas in it |
@@ -32,6 +34,7 @@
 | **ESLint** | A tool that reads the code and flags mistakes or broken house rules, such as an import across a module border |
 | **Environment variable (env)** | A setting kept outside the code, like a key or a URL, in `.env.local` or on Vercel |
 | **Fail closed** | When something is unclear or breaks, the answer is "no" rather than "yes" |
+| **Fingerprint (of an email)** | A short scrambled version (SHA-256) of an email address, used to count tries without storing the address itself |
 | **Frontend** | The part of the app on the phone: screens and buttons |
 | **Hash** | A one-way scramble of a password. The server can check a password against it but can't turn it back |
 | **HSTS** | A header telling browsers to use only HTTPS for our site |
@@ -45,6 +48,7 @@
 | **localStorage** | Storage inside the browser on one device. Anyone using that device can read and change it |
 | **Maker-checker** | One person prepares a money action, a different person approves it |
 | **Layer** | One level inside a module with one job: routes, schema, service, rules, repository |
+| **MFA** | Multi-factor authentication: Supabase's name for two-step login. A "factor" is one way of proving it's you, such as an authenticator app |
 | **Microservices** | Splitting an app into many small apps that call each other over the network. Powerful for big companies, heavy for small teams |
 | **Modular monolith** | One app, deployed as one, but split inside into modules with strict borders |
 | **Module** | One "room" of the backend that owns one part of the business, e.g. `withdrawals` |
@@ -57,6 +61,7 @@
 | **PBKDF2** | A hashing method (used in demo mode) that repeats a hash many times to make guessing slow |
 | **pesewa** | One hundredth of a cedi. GH₵ 1.00 = 100 pesewas |
 | **pg_cron** | A Postgres add-on that runs jobs on a schedule, e.g. calculating returns |
+| **pgTAP** | A tool for writing tests inside Postgres, e.g. "Kofi can't read Ama's row". Our tests are in `supabase/tests/` |
 | **Postgres** | The database Supabase uses. Trusted for decades by banks and big companies |
 | **PWA** | Progressive web app: a website that installs on a phone like an app |
 | **Rate limit** | A cap on tries in a time, e.g. 5 log-ins a minute |
@@ -65,7 +70,9 @@
 | **Route group** | A Next.js folder in brackets, like `(auth)`, that groups pages without appearing in the URL |
 | **Repository (code)** | The one file in a module that reads and writes its database tables. (Not the same as a GitHub repository) |
 | **Salt** | Random data added to a password before hashing, so two equal passwords get different hashes |
+| **Salt** | Random data added to each PIN or password before hashing, so two people with the same PIN get different hashes |
 | **SameSite** | A cookie setting that stops other websites from sending our cookie with their requests |
+| **Secure by default** | The safe choice is what you get without asking. A route has to opt out of a check, never opt in |
 | **Service file** | A `…Service.ts` file: the only place screens ask for data |
 | **Service role key** | Supabase's master key that skips RLS. Server only, never in the phone |
 | **Session** | The "you're logged in" pass a server gives after a correct login |
@@ -73,6 +80,7 @@
 | **Supabase** | A hosted service that gives us Postgres, login (Auth) and file storage |
 | **Supply chain (software)** | The libraries and tools our app depends on. If one is hacked, we can be too |
 | **TOTP** | Time-based one-time password: the 6-digit codes an authenticator app shows, changing every 30 seconds |
+| **TOTP** | Time-based one-time password: the 6-digit code an authenticator app makes from a shared secret and the time |
 | **Trigger (database)** | A rule inside Postgres that runs automatically when a row is added, changed or deleted. Ours refuses any change to the audit log |
 | **vitest** | The tool that runs our automatic tests (`npm test`) |
 | **Webhook** | A provider calling our server to tell us something happened, e.g. "payment paid" |

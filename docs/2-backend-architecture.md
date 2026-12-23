@@ -5,9 +5,11 @@
 > every rule, and talks to the banks, Mobile Money and SMS. The phone can be
 > changed by its owner, so **the phone is never trusted**. The server decides.
 
-**Status:** build step 1 (foundations) is **done**: settings check,
-`secureRoute`, audit log, rate limits, Supabase clients, the proxy, the
-first migration and `/api/health`. Everything else is planned. Each section
+**Status:** build step 1 (foundations) is **done** and its migration is
+applied online. Build step 2 (accounts, the `identity` module) is **built**:
+sign-up, email code, log-in, two-step with an authenticator app, log-out,
+password reset, the PIN and the account's step (2.3, 2.19). Everything else
+is planned. Each section
 is marked as it gets built (see [build-log.md](build-log.md)).
 
 **Decided:** Supabase. Everything else here is the recommended plan; open
@@ -92,13 +94,37 @@ done, because step ⑦ is all-or-nothing.
 
 ### The steps of logging in
 
+✅ **Built** (`src/server/modules/identity`). Each route is a `secureRoute`
+with its own rate limit, and writes an audit line.
+
 | Screen | Server endpoint | What happens |
 |---|---|---|
-| Sign up | `POST /api/auth/sign-up` | Supabase creates the user and stores a **hash** of the password; emails a 6-digit code |
-| Verify email | `POST /api/auth/verify-email` | Checks the code; the account moves to `kyc-investment-goals` |
-| Log in | `POST /api/auth/login` | Checks the password. Same message for every failure. Wrong 5 times → slowed down |
-| Two-step | `POST /api/auth/login/verify` | Only for 2FA users: checks the SMS or authenticator code |
-| Log out | `POST /api/auth/logout` | Deletes the session on the server and the cookie |
+| Sign up | `POST /api/auth/sign-up` | Supabase creates the user and stores a **hash** of the password; emails a 6-digit code. A trigger makes the user's `profiles` and `security_settings` rows. Same answer if the email already has an account |
+| Resend code | `POST /api/auth/verify-email/send` | Supabase emails a new code. Same answer whatever the email |
+| Verify email | `POST /api/auth/verify-email` | Checks the code; the user is logged in and the account moves to `kyc-investment-goals` |
+| Log in | `POST /api/auth/login` | Checks the password. Same message for every failure. 5 tries per email in 15 minutes |
+| Two-step | `POST /api/auth/login/verify` | Only for 2FA users: checks the authenticator code (Supabase MFA); the session becomes AAL2 |
+| Log out | `POST /api/auth/logout` | Ends the session in Supabase and deletes the cookie |
+| Forgot password | `POST /api/auth/password-reset/request`, `/verify`, `/complete` | Email code → a 10-minute reset pass in an httpOnly cookie → new password saved, **logged out on every device** |
+| Create PIN | `POST /api/security/pin` | Checks the PIN rules again; keeps only an Argon2id hash; step → `two-factor` |
+| Enter PIN | `POST /api/security/pin/verify` | Right → "PIN entered now". Wrong 5 times in a row → locked |
+| Authenticator | `POST /api/security/two-factor/authenticator/start`, `/confirm` | Supabase makes the secret (QR code); a right code turns two-step on; step → `complete`. Needs the PIN in the last 5 minutes |
+| Finish setup | `POST /api/account/setup-complete` | Two-step skipped: step → `complete` |
+
+SMS codes (two-step by text, reset by text, Forgot PIN) wait for an SMS
+provider; with demo mode off they say "not available yet"
+([4-decisions.md](4-decisions.md)).
+
+**Remember me:** not ticked → a small marker cookie tells the server and
+the proxy to write the login cookie without an expiry date, so it ends when
+the browser closes (`src/server/db/sessionCookies.ts`).
+
+**Why the password-reset session isn't a login:** Supabase's reset code
+gives a session. If that became the browser's login cookie, a reset would
+skip two-step. So the server checks the code with a client that keeps no
+cookies, keeps the session in a 10-minute httpOnly cookie sent only to the
+reset routes, uses it once to save the new password, then logs the account
+out everywhere.
 
 ### Two-step login: AAL1 and AAL2
 
@@ -116,12 +142,17 @@ phone doesn't help an attacker.
 The 4-digit PIN is not part of Supabase. It is a second lock **on top of**
 the login, for when the phone is unlocked and someone else picks it up.
 
-- Stored in our `security_settings` table as a slow, salted hash
-  (**Argon2id** or **bcrypt**), never the 4 digits.
-- Checked **on the server** (`POST /api/security/pin/verify`). 5 wrong tries
-  → locked; reset only through a code to the email or phone.
-- The server remembers **when the PIN was last entered**. Money actions
-  (invest, withdraw, change 2FA) require it within the last 5 minutes.
+- ✅ Stored in our `security_settings` table as a slow, salted
+  **Argon2id** hash, never the 4 digits. Users can't read the hash, not even
+  their own (a column right left out on purpose).
+- ✅ Checked **on the server** (`POST /api/security/pin/verify`). 5 wrong
+  tries in a row → locked, counted in one database step
+  (`record_wrong_pin`). Reset only through a code (Forgot PIN, which waits
+  for an SMS provider; question 15 in part 4).
+- ✅ The server remembers **when the PIN was last entered**
+  (`pin_verified_at`). `secureRoute({ recentPin: true })` requires it within
+  the last 5 minutes: used now for adding an authenticator, and for every
+  money action from step 4.
 
 Why a slow hash? A 4-digit PIN has only 10,000 possibilities. A fast hash
 could be guessed in a split second if the database ever leaked. A slow hash
@@ -172,13 +203,15 @@ on a single wall; this is called **defence in depth**.
 > so no route can forget a check.
 
 ✅ **Built** (`src/server/platform/http/secureRoute.ts`, tested in
-`secureRoute.test.ts`). The two-step (AAL2) and recent-PIN options come in
-build step 2. A sketch of what a money route will look like:
+`secureRoute.test.ts`). Since build step 2 it also checks two-step (AAL2),
+**on by default** for every logged-in route, and, when asked, a PIN entered
+in the last 5 minutes. A sketch of what a money route will look like:
 
 ```ts
 // src/app/api/withdrawals/route.ts
 export const POST = secureRoute({
-  auth: { aal: "aal2-if-enabled", recentPin: true },  // ③ guard
+  name: "withdrawals.request",
+  auth: "required", recentPin: true,                   // ③ guard (two-step is on by default)
   input: withdrawalRequestSchema,                      // ④ zod check
   rateLimit: { key: "withdrawal-request", max: 5, per: "1h" }, // ⑤
   async handle({ user, input, db, audit }) {
@@ -197,7 +230,9 @@ which plugs in Supabase. Its parts, in the order they run:
 |---|---|---|
 | Same site | Changes (POST, PUT, PATCH, DELETE) must carry our own site in their `Origin` header. Blocks CSRF | 403 "This request didn't come from the Feenicks1 app" |
 | Input check | Body must be JSON, at most 16 KB (`MAX_BODY_BYTES`), and match the zod schema | 400, 413 or 415 with a plain message |
-| Guard | Reads the session from the cookie and asks Supabase to confirm it (`getUser`). Step 2 adds the AAL level and a recent PIN | 401 "Please log in again" |
+| Guard | Reads the session from the cookie and asks Supabase to confirm it (`getUser`) | 401 "Please log in again" |
+| Two-step | On by default when login is required: a user with two-step on must be at AAL2. Only `POST /api/auth/login/verify` says `twoStep: "not-checked"` | 401 "Please confirm it's you with your two-step code" |
+| Recent PIN | `recentPin: true`: the PIN was entered in the last 5 minutes (`RECENT_PIN_SECONDS`) | 403 "Please enter your PIN" |
 | Rate limit | Counts tries per user and/or per IP address in Postgres (`rate_limit_hit`) | 429 "Too many tries" |
 | Error catch | Any surprise error → logged with a reference number, details never shown | 500 "Something went wrong" + the reference |
 
@@ -272,15 +307,27 @@ if the checker is the same person as the maker.
 > with strict rules. Each row is one thing (a user, a payment) and each
 > column is one fact about it.
 
-✅ Built so far (`supabase/migrations/20261223000001_foundations.sql`):
-`audit_log` (add-only: a trigger refuses every change or delete, and
-emptying the table) and `rate_limit_counters` with the `rate_limit_hit`
-function. Neither table can be read by app users at all: RLS is on with no
-policies, and only our server's secret key can use them.
+✅ Built so far:
 
-**How a migration reaches Supabase:** the file is read first, then
-`npx supabase db push` (run by the founder) applies every new migration to
-the linked project and asks Y/n before it does.
+- `supabase/migrations/20261223000001_foundations.sql` (applied online
+  23 Dec 2026): `audit_log` (add-only: a trigger refuses every change or
+  delete, and emptying the table) and `rate_limit_counters` with the
+  `rate_limit_hit` function. Neither table can be read by app users at all:
+  RLS is on with no policies, and only our server's secret key can use them.
+- `supabase/migrations/20261223000002_identity.sql`: `profiles` (the
+  account's step, the invite code used) and `security_settings` (PIN hash,
+  PIN tries and lock, last PIN time, two-step method). One row of each is made
+  by a trigger when Supabase creates a user. RLS on: a user may **read** only
+  their own row, and never the PIN hash; nobody but our server may write.
+  Two database functions do the delicate changes in one step:
+  `advance_account_step` (only forward) and `record_wrong_pin`.
+- `supabase/tests/identity_rls.test.sql`: proves Kofi can't read Ama's rows.
+
+**How a migration reaches Supabase:** the agent shows the founder the file
+in plain words and runs `npx supabase db push --remote --dry-run`. Only after
+the founder says yes does it run `npx supabase db push --remote --yes`, then
+`npx supabase migration list --remote` to confirm. (CLI v3 works on a local
+database unless told `--remote`.)
 
 The full plan, grouped by job:
 
@@ -484,3 +531,20 @@ it grows with teams are in [part 5](5-code-organisation.md).
 | 5 | Returns and money out: rates, returns job, withdrawals, maker-checker | Depends on the ledger |
 | 6 | The rest: notifications, statements, referrals, support, security centre | Lower risk |
 | 7 | Staff console at `/ops`, monitoring, backups, security test, demo mode off | Launch readiness |
+
+---
+
+## 2.19 Supabase settings to set by hand (dashboard)
+
+> **In simple words:** a few login settings live in the Supabase dashboard,
+> not in our code. They must be set before demo mode is turned off.
+
+| Where (Dashboard → Authentication) | Setting | Why |
+|---|---|---|
+| Sign In / Providers → Email | **Confirm email: on** | No account without a working email |
+| Sign In / Providers → Email | **Email OTP expiration: 600 seconds**, **OTP length: 6** | Codes last 10 minutes, as the screens say |
+| Emails → Templates: "Confirm signup" and "Reset password" | Show **`{{ .Token }}`** (the code) instead of the link | The screens ask for a code, not a link |
+| Emails → SMTP | **Our own email sender** before launch | Supabase's built-in sender is for testing: only a few emails an hour |
+| Multi-Factor | **TOTP (authenticator app): on** | Two-step login |
+| Attack protection | **Leaked password protection: on** (paid plans) | Refuses passwords known from data leaks |
+| Project Settings → API keys | Add **`SUPABASE_SECRET_KEY`** to `.env.local` and Vercel | Rate limits, the audit log and PIN storage need it. Without it, every identity route answers "not available yet" (fail closed) |

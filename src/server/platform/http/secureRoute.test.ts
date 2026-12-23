@@ -16,6 +16,8 @@ const KOFI: AuthenticatedUser = { id: "11111111-1111-1111-1111-111111111111", em
 function fakes(overrides: Partial<SecureRouteDependencies> = {}): SecureRouteDependencies {
   return {
     currentUser: async () => KOFI,
+    assuranceLevel: async () => ({ current: "aal1", next: "aal1" }),
+    pinVerifiedAt: async () => null,
     takeRateLimitToken: async () => true,
     logUnexpectedError: vi.fn(),
     ...overrides,
@@ -152,6 +154,92 @@ describe("secureRoute", () => {
   it("marks every answer as not to be cached", async () => {
     const route = createSecureRoute(fakes())({ name: "example", auth: "none", handle: async () => answerSuccess({}) });
     expect((await route(new Request(`${SITE}/api/example`))).headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("secureRoute: two-step (AAL2) and recent PIN", () => {
+  const NOW = Date.parse("2026-12-23T10:00:00Z");
+  const ok = async () => answerSuccess({});
+
+  it("lets a user without two-step through on an aal2-if-enrolled route", async () => {
+    const route = createSecureRoute(fakes())({ name: "example", auth: "required", twoStep: "aal2-if-enrolled", handle: ok });
+    expect((await route(post({}))).status).toBe(200);
+  });
+
+  it("refuses a user with two-step on who only typed the password (AAL1)", async () => {
+    const route = createSecureRoute(fakes({ assuranceLevel: async () => ({ current: "aal1", next: "aal2" }) }))({
+      name: "example",
+      auth: "required",
+      twoStep: "aal2-if-enrolled",
+      handle: ok,
+    });
+    expect(await json(await route(post({})))).toEqual({
+      status: HTTP_STATUS.unauthorized,
+      body: { ok: false, message: COMMON_MESSAGES.twoStepNeeded },
+    });
+  });
+
+  it("lets the same user through once the code was entered (AAL2)", async () => {
+    const route = createSecureRoute(fakes({ assuranceLevel: async () => ({ current: "aal2", next: "aal2" }) }))({
+      name: "example",
+      auth: "required",
+      twoStep: "aal2-if-enrolled",
+      handle: ok,
+    });
+    expect((await route(post({}))).status).toBe(200);
+  });
+
+  it("refuses when the level can't be read (fail closed)", async () => {
+    const route = createSecureRoute(fakes({ assuranceLevel: async () => ({ current: null, next: null }) }))({
+      name: "example",
+      auth: "required",
+      twoStep: "aal2-if-enrolled",
+      handle: ok,
+    });
+    expect((await route(post({}))).status).toBe(HTTP_STATUS.unauthorized);
+  });
+
+  it("refuses a money route when the PIN was never entered", async () => {
+    const route = createSecureRoute(fakes({ now: () => NOW }))({ name: "example", auth: "required", recentPin: true, handle: ok });
+    expect(await json(await route(post({})))).toEqual({
+      status: HTTP_STATUS.forbidden,
+      body: { ok: false, message: COMMON_MESSAGES.pinNeeded },
+    });
+  });
+
+  it("accepts a PIN from 4 minutes ago and refuses one from 6 minutes ago", async () => {
+    const at = (minutesAgo: number) =>
+      createSecureRoute(fakes({ now: () => NOW, pinVerifiedAt: async () => new Date(NOW - minutesAgo * 60_000) }))({
+        name: "example",
+        auth: "required",
+        recentPin: true,
+        handle: ok,
+      });
+    expect((await at(4)(post({}))).status).toBe(200);
+    expect((await at(6)(post({}))).status).toBe(HTTP_STATUS.forbidden);
+  });
+
+  it("checks two-step on every logged-in route by default, even when the route forgets to ask", async () => {
+    const route = createSecureRoute(fakes({ assuranceLevel: async () => ({ current: "aal1", next: "aal2" }) }))({
+      name: "example",
+      auth: "required",
+      handle: ok,
+    });
+    expect((await route(post({}))).status).toBe(HTTP_STATUS.unauthorized);
+  });
+
+  it("skips the check only on a route marked not-checked (the two-step code route itself)", async () => {
+    const route = createSecureRoute(fakes({ assuranceLevel: async () => ({ current: "aal1", next: "aal2" }) }))({
+      name: "example",
+      auth: "required",
+      twoStep: "not-checked",
+      handle: ok,
+    });
+    expect((await route(post({}))).status).toBe(200);
+  });
+
+  it("refuses to build a twoStep or recentPin route without login", () => {
+    expect(() => createSecureRoute(fakes())({ name: "example", auth: "none", recentPin: true, handle: ok })).toThrow();
   });
 });
 

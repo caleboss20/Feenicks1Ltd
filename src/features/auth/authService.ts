@@ -5,7 +5,8 @@ import { describeThisDevice } from "@/lib/device";
 import { recordSecurityEvent } from "@/features/security/securityActivity";
 import { maskGhanaPhone } from "@/lib/maskContactDetails";
 import { verifyTotp } from "@/lib/totp";
-import type { AccountStep } from "./accountProgress";
+import { postToApi } from "@/lib/apiClient";
+import { ACCOUNT_STEPS, type AccountStep } from "./accountProgress";
 import type { LoginValues, SignUpValues } from "./authValidation";
 
 /**
@@ -14,18 +15,23 @@ import type { LoginValues, SignUpValues } from "./authValidation";
  * Components call these functions and never `fetch` directly, so when the
  * backend (or its URL, or the auth provider) changes, only this file changes.
  *
- * The backend doesn't exist yet, so in DEMO MODE (see config/demoMode.ts)
- * accounts are kept in this browser (src/demo/demoAccounts.ts) and any
- * verification code is accepted. The TODO(api) comments show the real call
- * to add in each place.
+ * In DEMO MODE (see config/demoMode.ts) accounts are kept in this browser
+ * (src/demo/demoAccounts.ts) and any verification code is accepted.
+ * With demo mode off, each function calls our API (src/app/api/auth/…,
+ * built in src/server/modules/identity), which uses Supabase Auth.
  */
 
 export type AuthResult = { ok: true } | { ok: false; message: string };
 
-const NOT_AVAILABLE: { ok: false; message: string } = {
-  ok: false,
-  message: "Something went wrong. Please try again in a moment.",
-};
+/** Our server's answer, narrowed to what the screens use: `{ ok: true }` or `{ ok: false, message }`. */
+function asAuthResult(answer: { ok: boolean; message?: string }): AuthResult {
+  return answer.ok ? { ok: true } : { ok: false, message: answer.message ?? "Something went wrong. Please try again in a moment." };
+}
+
+/** A step from the server, checked against the known list (an unknown one starts at the beginning). */
+function knownStep(step: unknown): AccountStep {
+  return (ACCOUNT_STEPS as readonly unknown[]).includes(step) ? (step as AccountStep) : "verify-email";
+}
 
 /** Demo-mode wait on "Sign up", so the button's loading spinner shows for 3 seconds. */
 const DEMO_SIGN_UP_DELAY_MS = 3000;
@@ -39,8 +45,7 @@ export async function signUp(
   values: SignUpValues,
   { referralCode }: { referralCode?: string | null } = {},
 ): Promise<AuthResult> {
-  // TODO(api): POST /api/auth/sign-up  { email, password, remember, referralCode }
-  //   The server checks the code and credits the friend (see referralService).
+  // Live: POST /api/auth/sign-up. Supabase emails the code; the friend's code is kept on the account.
   if (IS_DEMO_MODE) {
     // Demo: the code is kept on the new account; the friend is rewarded when
     // this account's first investment completes (referralRewards.ts).
@@ -51,7 +56,7 @@ export async function signUp(
     }
     return { ok: true };
   }
-  return NOT_AVAILABLE;
+  return asAuthResult(await postToApi("/api/auth/sign-up", { ...values, referralCode: referralCode ?? null }));
 }
 
 /**
@@ -112,10 +117,10 @@ function notifyNewLogIn(email: string) {
 }
 
 export async function logIn(values: LoginValues): Promise<LogInResult> {
-  // TODO(api): POST /api/auth/login → the server sets a secure httpOnly session
-  //   cookie and returns the account's `nextStep`.
+  // Live: POST /api/auth/login → the server sets a secure httpOnly session
+  //   cookie and returns the account's `nextStep`, or asks for the two-step code.
   //   `values.remember` decides whether that cookie outlives the browser session.
-  //   Lock or slow down log-in after repeated failures (brute-force protection).
+  //   The server slows guessing down: 5 tries per email address in 15 minutes.
   // Security: on failure always show the same generic message, never
   // "email not found" vs "wrong password", which would reveal who has an account.
   if (IS_DEMO_MODE) {
@@ -144,7 +149,13 @@ export async function logIn(values: LoginValues): Promise<LogInResult> {
     notifyNewLogIn(account.email);
     return { ok: true, status: "signed-in", email: account.email, nextStep: account.step };
   }
-  return NOT_AVAILABLE;
+  const answer = await postToApi<
+    | { status: "signed-in"; email: string; nextStep: AccountStep }
+    | { status: "two-factor-required"; challenge: LoginChallenge }
+  >("/api/auth/login", values);
+  if (!answer.ok) return answer;
+  if (answer.status === "two-factor-required") return { ok: true, status: answer.status, challenge: answer.challenge };
+  return { ok: true, status: "signed-in", email: answer.email, nextStep: knownStep(answer.nextStep) };
 }
 
 /**
@@ -162,7 +173,9 @@ export async function verifyLoginCode(
   code: string,
   rememberDevice: boolean,
 ): Promise<{ ok: true; nextStep: AccountStep } | { ok: false; message: string }> {
-  // TODO(api): POST /api/auth/login/verify  { challengeToken, code, rememberDevice }
+  // Live: POST /api/auth/login/verify  { challengeToken, code, rememberDevice }
+  //   Supabase checks the authenticator code and raises the session to AAL2.
+  //   "Remember this device" is not offered by Supabase yet, so live mode asks each time.
   if (Date.now() > challenge.expiresAt) {
     return { ok: false, message: "This sign-in has expired. Please log in again." };
   }
@@ -191,7 +204,12 @@ export async function verifyLoginCode(
     notifyNewLogIn(account.email);
     return { ok: true, nextStep: account.step };
   }
-  return NOT_AVAILABLE;
+  const answer = await postToApi<{ nextStep: AccountStep }>("/api/auth/login/verify", {
+    challengeToken: challenge.token,
+    code,
+    rememberDevice,
+  });
+  return answer.ok ? { ok: true, nextStep: knownStep(answer.nextStep) } : answer;
 }
 
 /**
@@ -203,7 +221,7 @@ export async function verifyLoginCode(
 export async function sendLoginSmsCode(
   challenge: LoginChallenge,
 ): Promise<{ ok: true; challenge: LoginChallenge } | { ok: false; message: string }> {
-  // TODO(api): POST /api/auth/login/sms  { challengeToken } (rate-limited)
+  // Live: waits for an SMS provider (docs/4-decisions.md), so it says it isn't available yet.
   if (Date.now() > challenge.expiresAt) {
     return { ok: false, message: "This sign-in has expired. Please log in again." };
   }
@@ -211,37 +229,40 @@ export async function sendLoginSmsCode(
     await wait(DEMO_DELAY_MS);
     return { ok: true, challenge: { ...challenge, method: "sms" } };
   }
-  return NOT_AVAILABLE;
+  return { ok: false, message: "Text-message codes aren't available yet. Please use your authenticator app." };
 }
 
 /** Sends (or re-sends) the email verification code after sign-up. */
 export async function sendEmailVerificationCode(email: string): Promise<AuthResult> {
-  // TODO(api): POST /api/auth/verify-email/send  { email }
-  void email;
+  // Live: POST /api/auth/verify-email/send  { email }. Supabase emails a new code.
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     return { ok: true };
   }
-  return NOT_AVAILABLE;
+  return asAuthResult(await postToApi("/api/auth/verify-email/send", { email }));
 }
 
 /** Checks the email verification code. Demo mode accepts any code. */
 export async function verifyEmailCode(email: string, code: string): Promise<AuthResult> {
-  // TODO(api): POST /api/auth/verify-email  { email, code }
+  // Live: POST /api/auth/verify-email  { email, code }. Right → logged in, step moves on.
   // Wrong code → { ok: false, message: "That code isn't right. Check your email and try again." }
-  void code;
   if (IS_DEMO_MODE) {
+    void code;
     await wait(DEMO_DELAY_MS);
     demo.advanceStep(email, "kyc-investment-goals");
     return { ok: true };
   }
-  return NOT_AVAILABLE;
+  return asAuthResult(await postToApi("/api/auth/verify-email", { email, code }));
 }
 
 /** Ends the session on this device. */
 export async function logOut(): Promise<void> {
-  // TODO(api): POST /api/auth/logout → the server deletes the session cookie.
-  if (IS_DEMO_MODE) demo.endSession();
+  // Live: POST /api/auth/logout → the server ends the session and deletes the cookie.
+  if (IS_DEMO_MODE) {
+    demo.endSession();
+    return;
+  }
+  await postToApi("/api/auth/logout");
 }
 
 /** Social log-in providers shown under "or continue with". */

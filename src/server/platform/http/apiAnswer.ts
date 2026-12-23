@@ -44,6 +44,8 @@ export const COMMON_MESSAGES = {
   notAvailable: "This isn't available yet. Please try again later.",
   somethingWentWrong: "Something went wrong. Please try again in a moment.",
   notFromOurApp: "This request didn't come from the Feenicks1 app.",
+  twoStepNeeded: "Please confirm it's you with your two-step code, then try again.",
+  pinNeeded: "Please enter your PIN, then try again.",
 } as const;
 
 /** HTTP status codes used by our routes, named so the code reads clearly. */

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_ONLY_COOKIE, sessionCookieOptions } from "@/server/db/sessionCookies";
 
 /**
  * The proxy: runs before every page and API request (Next.js 16's new name
@@ -32,6 +33,8 @@ export async function proxy(request: NextRequest) {
   }
 
   let response = NextResponse.next({ request });
+  // "Remember me" not ticked → a refreshed cookie still ends with the browser.
+  const sessionOnly = request.cookies.has(SESSION_ONLY_COOKIE);
   const supabase = createServerClient(url, publishableKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -40,7 +43,9 @@ export async function proxy(request: NextRequest) {
         // the response (so the browser keeps them).
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
         response = NextResponse.next({ request });
-        for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
+        for (const { name, value, options } of cookiesToSet) {
+          response.cookies.set(name, value, sessionCookieOptions(options, sessionOnly));
+        }
       },
     },
   });

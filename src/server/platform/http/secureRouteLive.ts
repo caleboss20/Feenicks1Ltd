@@ -3,7 +3,7 @@ import "server-only";
 import { supabaseAsUser } from "@/server/db/supabaseClients";
 import { takeRateLimitToken } from "@/server/platform/security/rateLimit";
 import { COMMON_MESSAGES, ExpectedProblem, HTTP_STATUS } from "./apiAnswer";
-import { createSecureRoute, type AuthenticatedUser } from "./secureRoute";
+import { createSecureRoute, type AssuranceLevel, type AuthenticatedUser } from "./secureRoute";
 
 /**
  * The real `secureRoute`, connected to Supabase. API routes import this one:
@@ -12,7 +12,7 @@ import { createSecureRoute, type AuthenticatedUser } from "./secureRoute";
  *   export const POST = secureRoute({ name: "…", auth: "required", input: …, handle: … });
  *
  * secureRoute.ts holds the checks; this file only plugs in the live
- * connections (session, rate-limit counter, error log).
+ * connections (session, two-step level, PIN time, rate-limit counter, error log).
  */
 
 async function currentUser(): Promise<AuthenticatedUser | null> {
@@ -25,6 +25,36 @@ async function currentUser(): Promise<AuthenticatedUser | null> {
   return { id: data.user.id, email: data.user.email ?? null };
 }
 
+async function assuranceLevel(): Promise<{ current: AssuranceLevel; next: AssuranceLevel }> {
+  const supabase = await supabaseAsUser();
+  if (!supabase) throw new ExpectedProblem(HTTP_STATUS.serviceUnavailable, COMMON_MESSAGES.notAvailable);
+  // Reads the level from the session that currentUser() has just confirmed.
+  const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (error || !data) return { current: null, next: null }; // unknown → treated as "no" by secureRoute
+  return { current: asLevel(data.currentLevel), next: asLevel(data.nextLevel) };
+}
+
+/** Only the two levels we know; anything else counts as unknown (null), which secureRoute refuses. */
+function asLevel(level: string | null): AssuranceLevel {
+  return level === "aal1" || level === "aal2" ? level : null;
+}
+
+/**
+ * When the PIN was last entered. Read AS THE USER: row-level security lets
+ * them read only their own row, and never the PIN hash itself.
+ */
+async function pinVerifiedAt(userId: string): Promise<Date | null> {
+  const supabase = await supabaseAsUser();
+  if (!supabase) throw new ExpectedProblem(HTTP_STATUS.serviceUnavailable, COMMON_MESSAGES.notAvailable);
+  const { data, error } = await supabase
+    .from("security_settings")
+    .select("pin_verified_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`Reading the PIN time failed: ${error.message}`);
+  return data?.pin_verified_at ? new Date(data.pin_verified_at) : null;
+}
+
 function logUnexpectedError({ reference, route, error }: { reference: string; route: string; error: unknown }) {
   // Only the error's name and message: never request bodies, which can hold
   // passwords, PINs or codes (OWASP A09). A monitoring service replaces this later.
@@ -32,4 +62,10 @@ function logUnexpectedError({ reference, route, error }: { reference: string; ro
   console.error(`[api] ref=${reference} route=${route} ${summary}`);
 }
 
-export const secureRoute = createSecureRoute({ currentUser, takeRateLimitToken, logUnexpectedError });
+export const secureRoute = createSecureRoute({
+  currentUser,
+  assuranceLevel,
+  pinVerifiedAt,
+  takeRateLimitToken,
+  logUnexpectedError,
+});

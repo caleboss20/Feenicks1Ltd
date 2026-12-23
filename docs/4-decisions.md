@@ -16,6 +16,12 @@
 | 23 Dec 2026 | A separate **Supabase project** for Feenicks1 (ref `ajkdfxmsqatcpiplfquv`), linked with the Supabase CLI | Its own data, keys and limits, never mixed with another app |
 | 23 Dec 2026 | **`APP_ENV`** (local / staging / production) decides how strict the server is, not `NODE_ENV` | `NODE_ENV` is "production" for the public demo too; `APP_ENV=production` refuses demo mode |
 | 23 Dec 2026 | **Rate-limit counters in a Supabase table** for now (was open question 6) | Simple, nothing extra to run; `rateLimit.ts` can switch to Redis alone if it gets busy |
+| 23 Dec 2026 | **Migrations are pushed by the agent, after the founder says yes** to each one, shown in plain words with a dry run first (`npx supabase db push --remote --dry-run`) | The founder stays in control of every database change; the agent does the typing |
+| 23 Dec 2026 | **PINs hashed with Argon2id** (`@node-rs/argon2`, 19 MiB, 2 passes: OWASP's minimum), not bcrypt | Argon2id is the current OWASP first choice; it needs memory as well as time, which slows guessing on special hardware |
+| 23 Dec 2026 | **Two-step is checked on every logged-in route by default**; a route must say `twoStep: "not-checked"` to skip it, and only the two-step code route does | Secure by default: a new route that forgets still gets the check |
+| 23 Dec 2026 | **Default until decided (question 4): email stays the main login** | It is what the screens already do |
+| 23 Dec 2026 | **Default until decided (question 5): email codes come from Supabase Auth's own mailer** | Works today with no extra account. Before launch it needs our own email sender (custom SMTP), because the built-in one sends only a few emails an hour |
+| 23 Dec 2026 | **Default until decided (question 5): everything SMS stays as in demo** (two-step by text, reset by text, Forgot PIN) until an SMS provider is chosen. With demo mode off these say "not available yet" | A code that is never checked is worse than no code |
 
 ## Open: needed before or during the build
 
@@ -27,6 +33,9 @@
 | 4 | **Email or phone** as the main login? (Today: email) | Founder + CEO | Accounts (step 2) |
 | 5 | Real SMS and email from the start, or the demo "any code" until near launch? Which SMS provider (Hubtel, Arkesel)? | Founder | Accounts |
 | 7 | Do the six staff roles (part 2, 2.6) fit how the company works? | CEO | Staff console |
+| 13 | **Email codes: 4 boxes or 6?** The design has 4 boxes. Supabase's codes are 6 to 10 digits and can't be 4. Today: 4 in demo, 6 with demo mode off. Keep 6 (simplest, a little stronger), or keep 4 with our own code system and an email provider? | Founder | Going live |
+| 14 | **"Remember this device" for two-step.** Supabase has no such feature, so with demo mode off the code is asked at every log-in. Build our own signed device cookie, or keep asking each time? | Founder | Going live |
+| 15 | **Forgot PIN without SMS.** Until there is an SMS provider, a locked PIN can't be reset with demo mode off. Send the reset code by email instead? | Founder | Going live |
 
 ## Open: needed before real money
 

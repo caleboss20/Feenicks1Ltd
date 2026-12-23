@@ -2,6 +2,7 @@ import { DEMO_DELAY_MS, IS_DEMO_MODE, wait } from "@/config/demoMode";
 import { ROUTES } from "@/config/routes";
 import * as demo from "@/demo/demoAccounts";
 import { notify } from "@/demo/demoNotifications";
+import { postToApi } from "@/lib/apiClient";
 import type { ResetMethod } from "./passwordResetValidation";
 
 /**
@@ -9,12 +10,14 @@ import type { ResetMethod } from "./passwordResetValidation";
  * talk to the server. Screens never `fetch` directly, so connecting the
  * real backend only means changing this file.
  *
- * The backend doesn't exist yet, so in DEMO MODE (see config/demoMode.ts)
- * every step succeeds, any 4-digit code is accepted, and the new password
- * is saved on the demo account (found by its email, or by the phone number
- * from its profile) so the user can log in with it.
+ * In DEMO MODE (see config/demoMode.ts) every step succeeds, any 4-digit
+ * code is accepted, and the new password is saved on the demo account (found
+ * by its email, or by the phone number from its profile) so the user can log
+ * in with it.
  *
- * Security notes for the real implementation:
+ * With demo mode off, each step calls /api/auth/password-reset/… (built in
+ * src/server/modules/identity). Email codes come from Supabase Auth; SMS
+ * waits for an SMS provider. How the server keeps these promises:
  *   - requestResetCode must respond the same way whether or not an account
  *     exists for that email/phone, so attackers can't discover who has an account.
  *   - Codes must expire (e.g. after 10 minutes) and allow only a few attempts.
@@ -25,8 +28,6 @@ import type { ResetMethod } from "./passwordResetValidation";
 /** Demo mode only: marks the pretend reset token (see verifyResetCode). */
 const DEMO_TOKEN_PREFIX = "demo-reset:";
 
-const NOT_CONNECTED_MESSAGE = "Something went wrong. Please try again in a moment.";
-
 export type ServiceResult<Data = undefined> =
   | { ok: true; data: Data }
   | { ok: false; message: string };
@@ -36,14 +37,13 @@ export async function requestResetCode(
   method: ResetMethod,
   contact: string,
 ): Promise<ServiceResult> {
-  // TODO(api): POST /api/auth/password-reset/request  { method, contact }
-  void method;
-  void contact;
+  // Live: POST /api/auth/password-reset/request  { method, contact }
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     return { ok: true, data: undefined };
   }
-  return { ok: false, message: NOT_CONNECTED_MESSAGE };
+  const answer = await postToApi("/api/auth/password-reset/request", { method, contact });
+  return answer.ok ? { ok: true, data: undefined } : answer;
 }
 
 /** Step 2: check the code; on success the server returns a one-time reset token. */
@@ -51,14 +51,16 @@ export async function verifyResetCode(
   contact: string,
   code: string,
 ): Promise<ServiceResult<{ resetToken: string }>> {
-  // TODO(api): POST /api/auth/password-reset/verify  { contact, code }
-  void code;
+  // Live: POST /api/auth/password-reset/verify  { contact, code }. The real pass is
+  //   an httpOnly cookie page scripts can't read; `resetToken` is only its matching label.
   if (IS_DEMO_MODE) {
+    void code;
     await wait(DEMO_DELAY_MS);
     // Demo "token" just carries the contact, so step 3 knows which account to update.
     return { ok: true, data: { resetToken: `${DEMO_TOKEN_PREFIX}${contact}` } };
   }
-  return { ok: false, message: NOT_CONNECTED_MESSAGE };
+  const answer = await postToApi<{ resetToken: string }>("/api/auth/password-reset/verify", { contact, code });
+  return answer.ok ? { ok: true, data: { resetToken: answer.resetToken } } : answer;
 }
 
 /** Step 3: save the new password, authorised by the reset token from step 2. */
@@ -66,7 +68,8 @@ export async function saveNewPassword(
   resetToken: string,
   newPassword: string,
 ): Promise<ServiceResult> {
-  // TODO(api): POST /api/auth/password-reset/complete  { resetToken, newPassword }
+  // Live: POST /api/auth/password-reset/complete  { resetToken, newPassword }.
+  //   The server then logs the account out on every device.
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     const contact = resetToken.replace(DEMO_TOKEN_PREFIX, "");
@@ -82,5 +85,6 @@ export async function saveNewPassword(
     }
     return { ok: true, data: undefined };
   }
-  return { ok: false, message: NOT_CONNECTED_MESSAGE };
+  const answer = await postToApi("/api/auth/password-reset/complete", { resetToken, newPassword });
+  return answer.ok ? { ok: true, data: undefined } : answer;
 }

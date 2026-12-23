@@ -21,14 +21,22 @@ recommends for apps that handle money or personal data.
 route like `/api/ops/withdrawals/approve` himself.
 
 **What stops it:**
-- 🔜 **Row-level security** on every table: the database returns only the
-  user's own rows, whatever the code asks (part 2, 2.6).
-- 🔜 Every route checks the user on the server (`secureRoute`); the phone's
-  guards are never trusted.
+- ✅ **Row-level security** on every table: the database returns only the
+  user's own rows, whatever the code asks (part 2, 2.6). On so far for
+  `audit_log`, `rate_limit_counters`, `profiles` and `security_settings`.
+  Users have no write rights on any of them: changes go through the server.
+- ✅ Every route checks the user on the server (`secureRoute`); the phone's
+  guards are never trusted. **Two-step is on by default** for every logged-in
+  route: a route that forgets to ask still gets the check. Only the route
+  where the two-step code is typed opts out.
 - 🔜 Staff routes check the staff role, and money needs maker-checker (two
   different people).
 - 🔜 IDs in URLs are random (`WD48291736`), but we never rely on that alone.
-- 🔜 Tests that try to read another user's data and must fail.
+- 🔜 Tests that try to read another user's data and must fail: written,
+  not run yet (needs Docker Desktop):
+  `supabase/tests/identity_rls.test.sql` (Kofi can't read Ama's rows, can't
+  read any PIN hash, can't change his own step or PIN tries). Run with
+  `npx supabase test db --remote`.
 
 ## A02 Security Misconfiguration
 
@@ -70,8 +78,12 @@ weak random codes that can be guessed.
 - ✅ HTTPS only (HSTS header).
 - ✅ Even in demo mode, passwords and PINs are salted hashes; codes use
   `crypto.getRandomValues`, a secure random source.
-- 🔜 Passwords hashed by Supabase Auth (bcrypt); PINs with Argon2id or bcrypt.
-- 🔜 Authenticator secrets encrypted in the database.
+- ✅ Passwords hashed by Supabase Auth (bcrypt). PINs hashed with
+  **Argon2id** (19 MiB, 2 passes, OWASP's minimum) in `identity.pinHash.ts`.
+  Users can't read the PIN hash, not even their own: with it, someone holding a
+  stolen session could try all 10,000 PINs offline and skip the 5-try lock.
+- ✅ Authenticator secrets are kept by Supabase Auth (MFA), never in our
+  tables; the secret is shown once, on the QR screen.
 - 🔜 Supabase encrypts the database and backups at rest.
 
 ## A05 Injection
@@ -110,14 +122,32 @@ password reset that lets anyone in.
 
 **What stops it:**
 - ✅ One message for every log-in failure (no "email not found").
-- ✅ PIN locks after 5 wrong tries; app locks after 5 minutes idle.
-- ✅ Rate limits built into `secureRoute` (per user, per IP or both),
-  counted atomically in Postgres. 🔜 Switched on for log-in, codes, PIN and
-  reset in build step 2.
-- 🔜 Codes expire (10 minutes) and are single-use; max 5 wrong tries.
-- 🔜 httpOnly, Secure, SameSite cookies; "sign out everywhere".
-- 🔜 Two-step (AAL2) required for money actions when 2FA is on.
-- 🔜 Passwords checked against known-leaked passwords (Supabase option).
+- ✅ PIN locks **on the server** after 5 wrong tries in a row, counted in
+  one database step (`record_wrong_pin`), until it is reset. There is no
+  back door: support can't unlock it either. App locks after 5 minutes idle.
+- ✅ Rate limits switched on for every identity route: per IP address in
+  `secureRoute`, and per email address in the service (5 log-ins in 15
+  minutes for one email, from any network). Email addresses are kept only
+  as fingerprints in the counters.
+- ✅ The same answer whether or not an email has an account (sign-up, code
+  re-send, password reset), so nobody can find out who is a customer.
+- ✅ Password reset never logs anyone in: the reset session lives only in a
+  10-minute httpOnly cookie that only the reset routes receive, so it can't
+  be used to skip two-step. After the new password is saved, the account is
+  **logged out on every device**.
+- ✅ httpOnly, Secure, SameSite cookies; "Remember me" off → the cookie ends
+  with the browser (`sessionCookies.ts`).
+- ✅ Two-step (AAL2) checked on the server for every logged-in route when
+  2FA is on; the PIN in the last 5 minutes (`recentPin`) for adding a way in
+  (authenticator setup) and, from step 4, for money.
+- 🔜 Codes expire after 10 minutes, single-use: Supabase does this; the
+  expiry must be set to 600 seconds in the dashboard (part 2, 2.19).
+- 🔜 Passwords checked against known-leaked passwords (a Supabase option, on
+  paid plans).
+- ⚠️ Known trade-off: the per-email limit means someone who knows Kofi's
+  email can keep his log-in slowed down by failing on purpose. Accepted for
+  now (safer than letting guesses through); an alert on many failures comes
+  with monitoring (A09).
 
 ## A08 Software or Data Integrity Failures
 
@@ -140,10 +170,14 @@ notices for weeks.
 - ✅ `audit_log` table and `writeAudit()`: who, what, when, linked to the
   request's reference. The database refuses any change, delete or emptying
   (a trigger), and secrets are removed from details before saving.
-  🔜 Each feature writes its lines as it is built.
+  ✅ Identity writes a line for every action: sign-up, codes sent and
+  checked, log-in (and failures), two-step, log-out, password reset, PIN
+  created, right, wrong, locked, two-step turned on, setup finished.
 - 🔜 Alerts for: many failed log-ins, a large or unusual withdrawal,
   reconciliation differences, repeated route errors.
-- 🔜 Logs never hold passwords, PINs or codes.
+- ✅ Logs never hold passwords, PINs or codes: audit details are cleaned,
+  emails are stored only as fingerprints, and error logs keep only the
+  error's name and message, never the request body.
 
 ## A10 Mishandling of Exceptional Conditions (new in 2025)
 
