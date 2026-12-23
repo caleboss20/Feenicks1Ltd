@@ -37,7 +37,12 @@ a storage bucket left public, or detailed error pages showing our code.
 
 **What stops it:**
 - ✅ Security headers on every page; `poweredByHeader: false` (part 1, 1.8).
-- 🔜 The server **refuses to start** in production if demo mode is on.
+- ✅ The server **refuses to start** when `APP_ENV=production` and demo mode is
+  on, or the keys are missing, or a secret key sits in a public variable
+  (`serverConfig.ts`, 11 tests).
+- ✅ Every API answer is sent with `Cache-Control: no-store`.
+- ✅ `/api/health` reveals only "up" and whether the backend is connected:
+  no versions, keys or environment names.
 - 🔜 Storage buckets private; RLS turned on for every table (a check in CI
   fails the build if a table has RLS off).
 - 🔜 A full **Content Security Policy** (which scripts may run) added to the
@@ -78,7 +83,9 @@ server runs it as a database command. Or script code hidden in a name
 **What stops it:**
 - 🔜 The Supabase client sends values separately from commands
   (parameterised queries), so input is always data, never code.
-- 🔜 Every input checked with zod: type, length, allowed characters.
+- ✅ `secureRoute` checks every input with zod (type, length, allowed
+  values) and refuses bodies over 16 KB or that aren't JSON. 🔜 Each route's
+  own schema as routes are built.
 - ✅ React escapes text on screen by default, so a name containing
   `<script>` shows as text and never runs.
 
@@ -104,7 +111,9 @@ password reset that lets anyone in.
 **What stops it:**
 - ✅ One message for every log-in failure (no "email not found").
 - ✅ PIN locks after 5 wrong tries; app locks after 5 minutes idle.
-- 🔜 Rate limits on log-in, codes, PIN and reset (per user and per IP).
+- ✅ Rate limits built into `secureRoute` (per user, per IP or both),
+  counted atomically in Postgres. 🔜 Switched on for log-in, codes, PIN and
+  reset in build step 2.
 - 🔜 Codes expire (10 minutes) and are single-use; max 5 wrong tries.
 - 🔜 httpOnly, Secure, SameSite cookies; "sign out everywhere".
 - 🔜 Two-step (AAL2) required for money actions when 2FA is on.
@@ -128,8 +137,10 @@ statement passed off as ours.
 notices for weeks.
 
 **What stops it:**
-- 🔜 `audit_log` of every security and money action: who, what, when, from
-  which device. Never edited.
+- ✅ `audit_log` table and `writeAudit()`: who, what, when, linked to the
+  request's reference. The database refuses any change, delete or emptying
+  (a trigger), and secrets are removed from details before saving.
+  🔜 Each feature writes its lines as it is built.
 - 🔜 Alerts for: many failed log-ins, a large or unusual withdrawal,
   reconciliation differences, repeated route errors.
 - 🔜 Logs never hold passwords, PINs or codes.
@@ -141,7 +152,10 @@ e.g. the provider times out and our code assumes "paid", or an error halfway
 through leaves money moved but not recorded.
 
 **What stops it:**
-- 🔜 **Fail closed:** when unsure, the answer is no. A timeout is never "paid".
+- ✅ **Fail closed:** when unsure, the answer is no. `secureRoute` turns any
+  unexpected error into "Something went wrong (ref …)", never a success; a
+  rate-limit counter that can't be reached refuses the try. 🔜 A payment
+  timeout is never "paid".
 - 🔜 Database transactions: all of a money change happens or none of it.
 - 🔜 Pending payments and withdrawals checked again by a job until they end.
 - 🔜 One error handler (`secureRoute`) for every route, so none leaks
@@ -152,7 +166,8 @@ through leaves money moved but not recorded.
 ## Other protections a money app needs
 
 - **CSRF** (a fake site making your browser send a request): SameSite
-  cookies, plus a check that the request came from our own site.
+  cookies, plus ✅ `secureRoute` refuses any change whose `Origin` header
+  isn't our own site.
 - **Clickjacking:** ✅ `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
 - **Least privilege:** each person and each key gets only the access its
   job needs.

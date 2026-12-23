@@ -7,7 +7,10 @@
 > a small team. If one room gets very busy one day, it can move into its own
 > building without rebuilding the others.
 
-**Status:** planned. The folders below are created in build step 1.
+**Status:** build step 1 is **done**. The ten module folders exist (each
+with a `README.md`, no code yet), `platform/` and `db/` are written and
+tested, the ESLint border rules are on, and `.github/CODEOWNERS` names the
+owners. `identity` is the first module to be filled in (build step 2).
 
 ---
 
@@ -97,11 +100,12 @@ src/
     │   ├── security/     session guard, recent-PIN check, rate limits
     │   ├── audit/        the audit log
     │   └── config/       reads and checks environment variables at start-up
-    ├── providers/        outside companies, each behind OUR interface
+    ├── providers/        outside companies, each behind OUR interface (from step 2)
     │   ├── payments/     PaymentProvider + hubtel.ts or paystack.ts
     │   ├── sms/          SmsProvider + one file per provider
     │   └── email/        EmailProvider + one file per provider
-    └── db/               the two Supabase clients (as the user, and the service role)
+    ├── db/               supabaseClients.ts: supabaseAsUser() and supabaseAsServer()
+    └── testing/          helpers used only by tests
 supabase/
 └── migrations/           every table change, one dated SQL file each
 docs/decisions/           short records of big choices and why (5.7)
@@ -186,15 +190,26 @@ import "server-only";
 
 ---
 
-## 5.8 How we start (build step 1)
+## 5.8 Build step 1: what exists now
 
-1. Create the folders above, with a `README.md` in each module.
-2. Write `secureRoute`, the error answers, the audit log and the config check
-   in `platform/`. The config check refuses to start in production with demo
-   mode on.
-3. The two Supabase clients in `db/`, and the first migration.
-4. The ESLint border rule and the `CODEOWNERS` file.
-5. Fill in the first room: `identity`.
+| File | What it does |
+|---|---|
+| `src/server/platform/config/serverConfig.ts` | Reads and checks the settings; production refuses to start with demo mode on |
+| `src/instrumentation.ts` | Runs that check once when the server starts |
+| `src/server/platform/http/apiAnswer.ts` | The `{ ok, … }` answer shapes, `ExpectedProblem`, the shared messages, references like `K7Q2M9XD` |
+| `src/server/platform/http/secureRoute.ts` | The checks every route runs (same site, input, login, rate limit, errors) |
+| `src/server/platform/http/secureRouteLive.ts` | The same, connected to Supabase: routes import this one |
+| `src/server/platform/security/rateLimit.ts` | Counts tries through the `rate_limit_hit` database function |
+| `src/server/platform/audit/auditLog.ts` | Writes audit lines, removing anything that looks like a secret |
+| `src/server/db/supabaseClients.ts` | `supabaseAsUser()` (RLS applies) and `supabaseAsServer()` (secret key) |
+| `src/proxy.ts` | Keeps the login cookie fresh |
+| `src/app/api/health/route.ts` | `GET /api/health`: "is the server up?" |
+| `supabase/migrations/20261223000001_foundations.sql` | The `audit_log` and `rate_limit_counters` tables |
+| `eslint.config.mjs` | The border rules (screens ↛ server, front doors only, no climbing out) |
+| `.github/CODEOWNERS` | Who reviews which folder |
+| `*.test.ts` beside each platform file, `vitest.config.mts` | 31 tests, run with `npm test` |
+
+Next, build step 2 fills in the first room: `identity`.
 
 Each step updates these docs and the [build log](build-log.md), and is
 pushed to GitHub.

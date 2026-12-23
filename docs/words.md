@@ -6,6 +6,7 @@
 | Word | What it means |
 |---|---|
 | **AAL1 / AAL2** | Supabase's "assurance level" for a login. AAL1: the password was right. AAL2: the password and a second code were right |
+| **APP_ENV** | Our setting that says which copy of the app is running: `local`, `staging` or `production`. Production is the strictest |
 | **API** | A set of addresses on our server that the app calls to ask for something or to do something, e.g. `POST /api/withdrawals` |
 | **API route** | One of those addresses, written as a small function in `src/app/api/` |
 | **Argon2id / bcrypt** | Slow, salted hashing methods made for passwords and PINs. Slow on purpose, so guessing takes too long |
@@ -37,6 +38,7 @@
 | **HTTPS** | The encrypted version of web traffic. Nobody between the phone and the server can read it |
 | **httpOnly cookie** | A cookie that JavaScript on the page can't read, so a bad script can't steal it |
 | **Idempotency** | Doing the same request twice has the same effect as doing it once. Stops double credits |
+| **Instrumentation** | A Next.js file (`src/instrumentation.ts`) whose `register` function runs once when the server starts. We use it for the settings check |
 | **Injection** | Tricking a server into running typed text as a command |
 | **KYC** | "Know your customer": checking a person's identity (Ghana Card, selfie) before they invest |
 | **Ledger** | The list of every money movement. Balances are added up from it |
@@ -49,6 +51,7 @@
 | **Middleware / proxy** | Code that runs before every page or request. Next.js 16 calls it `proxy.ts` |
 | **Migration** | A dated SQL file that creates or changes database tables, kept in the code so every copy of the database matches |
 | **NAV (net asset value)** | The price of one share (unit) of a fund, worked out every day. GH₵ 1,000 at GH₵ 10 a unit buys 100 units |
+| **Origin header** | A line the browser adds to each request saying which website sent it. Other websites can't fake it, so we use it to block CSRF |
 | **OWASP** | The Open Worldwide Application Security Project, a non-profit that publishes web security guidance |
 | **Parameterised query** | Sending values to the database separately from the command, so they can never be run as code |
 | **PBKDF2** | A hashing method (used in demo mode) that repeats a hash many times to make guessing slow |
@@ -70,6 +73,8 @@
 | **Supabase** | A hosted service that gives us Postgres, login (Auth) and file storage |
 | **Supply chain (software)** | The libraries and tools our app depends on. If one is hacked, we can be too |
 | **TOTP** | Time-based one-time password: the 6-digit codes an authenticator app shows, changing every 30 seconds |
+| **Trigger (database)** | A rule inside Postgres that runs automatically when a row is added, changed or deleted. Ours refuses any change to the audit log |
+| **vitest** | The tool that runs our automatic tests (`npm test`) |
 | **Webhook** | A provider calling our server to tell us something happened, e.g. "payment paid" |
 | **WebAuthn** | The web standard for fingerprint and Face ID login using a key pair |
 | **XSS** | Cross-site scripting: getting script code to run in another person's browser |

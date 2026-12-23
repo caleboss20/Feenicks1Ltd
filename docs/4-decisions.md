@@ -11,7 +11,11 @@
 | 23 Dec 2026 | **Supabase** for the database, login and file storage | Tested Postgres and Auth, row-level security, backups; the team already knows it |
 | 23 Dec 2026 | **The backend lives in this Next.js project** (API routes) | One codebase, one deploy, same language |
 | 23 Dec 2026 | **OWASP Top 10 (2025)** and ASVS level 2 as the security standard | Expected of any app that holds money and personal data |
-| 23 Dec 2026 | **Every change documented** in `docs/` in the same commit, and pushed to GitHub | The founder must be able to explain it to the CEO |
+| 23 Dec 2026 | **Every change documented** in `docs/` in the same commit, and pushed to GitHub after the founder says yes | The founder must be able to explain it to the CEO |
+| 23 Dec 2026 | **The project lives in `C:\dev\NICHOLAS-COMPANY-FEENICKS1`**, outside OneDrive | OneDrive syncing thousands of package files is slow and can lock files mid-build |
+| 23 Dec 2026 | A separate **Supabase project** for Feenicks1 (ref `ajkdfxmsqatcpiplfquv`), linked with the Supabase CLI | Its own data, keys and limits, never mixed with another app |
+| 23 Dec 2026 | **`APP_ENV`** (local / staging / production) decides how strict the server is, not `NODE_ENV` | `NODE_ENV` is "production" for the public demo too; `APP_ENV=production` refuses demo mode |
+| 23 Dec 2026 | **Rate-limit counters in a Supabase table** for now (was open question 6) | Simple, nothing extra to run; `rateLimit.ts` can switch to Redis alone if it gets busy |
 
 ## Open: needed before or during the build
 
@@ -22,7 +26,6 @@
 | 3 | Up to what amount may a withdrawal be **approved automatically**? | CEO | Withdrawals |
 | 4 | **Email or phone** as the main login? (Today: email) | Founder + CEO | Accounts (step 2) |
 | 5 | Real SMS and email from the start, or the demo "any code" until near launch? Which SMS provider (Hubtel, Arkesel)? | Founder | Accounts |
-| 6 | **Rate-limit counters:** a Supabase table (simpler) or Upstash Redis (faster)? | Developer | Foundations |
 | 7 | Do the six staff roles (part 2, 2.6) fit how the company works? | CEO | Staff console |
 
 ## Open: needed before real money

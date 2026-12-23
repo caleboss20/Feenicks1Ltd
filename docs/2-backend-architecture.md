@@ -5,8 +5,10 @@
 > every rule, and talks to the banks, Mobile Money and SMS. The phone can be
 > changed by its owner, so **the phone is never trusted**. The server decides.
 
-**Status:** planned. No tables or API routes exist yet. Each section is
-marked as it gets built (see [build-log.md](build-log.md)).
+**Status:** build step 1 (foundations) is **done**: settings check,
+`secureRoute`, audit log, rate limits, Supabase clients, the proxy, the
+first migration and `/api/health`. Everything else is planned. Each section
+is marked as it gets built (see [build-log.md](build-log.md)).
 
 **Decided:** Supabase. Everything else here is the recommended plan; open
 choices are in [4-decisions.md](4-decisions.md).
@@ -141,14 +143,22 @@ Lost phone → log in elsewhere and remove the old device in the Security centre
 ## 2.4 The proxy (what used to be called middleware)
 
 > **In simple words:** a doorman at the gate who looks at every visitor
-> before any page opens. Next.js 16 renamed `middleware.ts` to `proxy.ts`
-> (the exact API is checked against the installed Next.js docs before writing it).
+> before any page opens. Next.js 16 renamed `middleware.ts` to `proxy.ts`;
+> it sits in `src/`, exports a `proxy` function, and runs on the Node.js
+> server. Next.js's own docs say it is for light checks, not full security.
 
-It does two jobs only:
+✅ **Built** (`src/proxy.ts`). Today it has one job:
 
 1. **Refresh the session cookie**, so people aren't logged out at random.
+   Without Supabase keys, or when the visitor has no Supabase cookie, it
+   does nothing.
+
+Coming in build step 2, only once demo mode is off:
+
 2. **Redirect** logged-out visitors from app pages (`/dashboard`,
-   `/withdraw`…) to `/login`.
+   `/withdraw`…) to `/login`. Not before: in demo mode the session lives in
+   the browser, where the proxy can't see it, so a redirect would lock demo
+   users out.
 
 ⚠️ **The proxy is not the security.** A proxy can be misconfigured or
 skipped. Every API route checks the user again itself (2.5). We never rely
@@ -161,7 +171,9 @@ on a single wall; this is called **defence in depth**.
 > **In simple words:** every route is built from the same reusable parts,
 > so no route can forget a check.
 
-A sketch of what each route will look like (not final code):
+✅ **Built** (`src/server/platform/http/secureRoute.ts`, tested in
+`secureRoute.test.ts`). The two-step (AAL2) and recent-PIN options come in
+build step 2. A sketch of what a money route will look like:
 
 ```ts
 // src/app/api/withdrawals/route.ts
@@ -178,14 +190,38 @@ export const POST = secureRoute({
 ```
 
 `secureRoute` is written **once**, in `src/server/platform/http/secureRoute.ts`, and
-tested on its own. Its parts:
+tested on its own. Routes import the live version from `secureRouteLive.ts`,
+which plugs in Supabase. Its parts, in the order they run:
 
 | Part | Job | When it says no |
 |---|---|---|
-| Guard | Reads the session from the cookie; checks the account is active, the AAL level and a recent PIN | 401 "Please log in again" |
-| Input check | zod schema: types, sizes, allowed values | 400 with a plain message |
-| Rate limit | Counts tries per user and per IP address | 429 "Too many tries. Wait a moment" |
-| Error catch | Any surprise error → logged with a reference number | 500 "Something went wrong" + the reference |
+| Same site | Changes (POST, PUT, PATCH, DELETE) must carry our own site in their `Origin` header. Blocks CSRF | 403 "This request didn't come from the Feenicks1 app" |
+| Input check | Body must be JSON, at most 16 KB (`MAX_BODY_BYTES`), and match the zod schema | 400, 413 or 415 with a plain message |
+| Guard | Reads the session from the cookie and asks Supabase to confirm it (`getUser`). Step 2 adds the AAL level and a recent PIN | 401 "Please log in again" |
+| Rate limit | Counts tries per user and/or per IP address in Postgres (`rate_limit_hit`) | 429 "Too many tries" |
+| Error catch | Any surprise error → logged with a reference number, details never shown | 500 "Something went wrong" + the reference |
+
+Every answer is sent with `Cache-Control: no-store`, so no browser or shared
+cache keeps a copy of private data.
+
+### How the settings check works
+
+`src/server/platform/config/serverConfig.ts` runs once when the server
+starts (from `src/instrumentation.ts`). It reads **`APP_ENV`**, which says
+which copy of the app this is: `local`, `staging` or `production`. We don't
+use `NODE_ENV` for this, because `NODE_ENV` is "production" for every built
+copy, including the public demo on Vercel.
+
+| Situation | What happens |
+|---|---|
+| `APP_ENV=production` with demo mode on | The server **refuses to start** |
+| `APP_ENV=production` without the Supabase keys | Refuses to start |
+| A secret key pasted into the public variable | Reported (and in production, refuses to start) |
+| An unknown `APP_ENV` such as `prod` | Treated as production, the strictest choice |
+| Local or staging with a problem | A warning in the terminal; the app keeps running |
+
+Problem messages name the setting, never its value, so a key can't leak
+into a log.
 
 ---
 
@@ -236,7 +272,17 @@ if the checker is the same person as the maker.
 > with strict rules. Each row is one thing (a user, a payment) and each
 > column is one fact about it.
 
-No tables exist yet. The plan, grouped by job:
+✅ Built so far (`supabase/migrations/20261223000001_foundations.sql`):
+`audit_log` (add-only: a trigger refuses every change or delete, and
+emptying the table) and `rate_limit_counters` with the `rate_limit_hit`
+function. Neither table can be read by app users at all: RLS is on with no
+policies, and only our server's secret key can use them.
+
+**How a migration reaches Supabase:** the file is read first, then
+`npx supabase db push` (run by the founder) applies every new migration to
+the linked project and asks Y/n before it does.
+
+The full plan, grouped by job:
 
 | Group | Tables | Holds |
 |---|---|---|

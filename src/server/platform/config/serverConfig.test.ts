@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from "vitest";
+import { assertSafeServerConfig, parseServerConfig } from "./serverConfig";
+
+const URL = "https://abcdxyz.supabase.co";
+const PUBLISHABLE = "sb_publishable_example";
+const SECRET = "sb_secret_example";
+
+describe("parseServerConfig", () => {
+  it("defaults to a local copy with demo mode on and no backend", () => {
+    const config = parseServerConfig({});
+    expect(config.appEnvironment).toBe("local");
+    expect(config.isDemoMode).toBe(true);
+    expect(config.supabase).toBeNull();
+    expect(config.problems).toEqual([]);
+  });
+
+  it("turns demo mode off only for the exact word false, like the frontend", () => {
+    expect(parseServerConfig({ NEXT_PUBLIC_DEMO_MODE: "false" }).isDemoMode).toBe(false);
+    expect(parseServerConfig({ NEXT_PUBLIC_DEMO_MODE: "no" }).isDemoMode).toBe(true);
+  });
+
+  it("connects Supabase only when both the URL and the publishable key are set", () => {
+    expect(parseServerConfig({ NEXT_PUBLIC_SUPABASE_URL: URL }).supabase).toBeNull();
+    expect(
+      parseServerConfig({ NEXT_PUBLIC_SUPABASE_URL: URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE }).supabase,
+    ).toEqual({ url: URL, publishableKey: PUBLISHABLE });
+  });
+
+  it("refuses demo mode in production", () => {
+    const config = parseServerConfig({
+      APP_ENV: "production",
+      NEXT_PUBLIC_SUPABASE_URL: URL,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE,
+      SUPABASE_SECRET_KEY: SECRET,
+    });
+    expect(config.problems.some((problem) => problem.includes("Demo mode is on in production"))).toBe(true);
+  });
+
+  it("accepts a complete, safe production setup", () => {
+    const config = parseServerConfig({
+      APP_ENV: "production",
+      NEXT_PUBLIC_DEMO_MODE: "false",
+      NEXT_PUBLIC_SUPABASE_URL: URL,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE,
+      SUPABASE_SECRET_KEY: SECRET,
+    });
+    expect(config.problems).toEqual([]);
+  });
+
+  it("catches a secret key pasted into the public variable", () => {
+    const config = parseServerConfig({ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: SECRET });
+    expect(config.problems[0]).toContain("holds a SECRET key");
+  });
+
+  it("refuses a non-https Supabase address", () => {
+    const config = parseServerConfig({
+      NEXT_PUBLIC_SUPABASE_URL: "http://abcdxyz.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE,
+    });
+    expect(config.supabase).toBeNull();
+    expect(config.problems[0]).toContain("https://");
+  });
+
+  it("treats an unknown APP_ENV as production, the strictest choice", () => {
+    const config = parseServerConfig({ APP_ENV: "prod" });
+    expect(config.appEnvironment).toBe("production");
+    expect(config.problems[0]).toContain("APP_ENV must be one of");
+  });
+
+  it("never puts a key's value in a problem message", () => {
+    const config = parseServerConfig({ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: SECRET, APP_ENV: "production" });
+    for (const problem of config.problems) expect(problem).not.toContain(SECRET);
+  });
+});
+
+describe("assertSafeServerConfig", () => {
+  it("stops a production server that has problems", () => {
+    expect(() => assertSafeServerConfig(parseServerConfig({ APP_ENV: "production" }))).toThrow(/will not start/);
+  });
+
+  it("only warns on a local copy", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() => assertSafeServerConfig(parseServerConfig({ APP_ENV: "local", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "wrong" }))).not.toThrow();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+});

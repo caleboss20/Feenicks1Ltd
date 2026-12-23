@@ -1,0 +1,22 @@
+# Who must review changes to each part of Feenicks1 (docs/5-code-organisation.md, 5.7).
+#
+# In simple words: GitHub asks the people named here to approve a pull request
+# that touches their files. Today everything belongs to the founder. When a
+# team exists (Finance, Payments, Security...), replace the name on its lines.
+# The last matching line wins, so the general rule comes first.
+
+*                                @caleboss20
+
+# Money: the most careful reviews.
+/src/server/modules/ledger/      @caleboss20
+/src/server/modules/payments/    @caleboss20
+/src/server/modules/withdrawals/ @caleboss20
+/src/server/modules/returns/     @caleboss20
+
+# Security and identity.
+/src/server/modules/identity/    @caleboss20
+/src/server/platform/            @caleboss20
+/src/proxy.ts                    @caleboss20
+
+# The database: every table change is reviewed.
+/supabase/migrations/            @caleboss20
