@@ -1,0 +1,447 @@
+# Part 2: The backend architecture
+
+> **In simple words:** the backend is the part of Feenicks1 that runs on our
+> server, not on the phone. It holds the accounts and the money records, checks
+> every rule, and talks to the banks, Mobile Money and SMS. The phone can be
+> changed by its owner, so **the phone is never trusted**. The server decides.
+
+**Status:** planned. No tables or API routes exist yet. Each section is
+marked as it gets built (see [build-log.md](build-log.md)).
+
+**Decided:** Supabase. Everything else here is the recommended plan; open
+choices are in [4-decisions.md](4-decisions.md).
+
+---
+
+## 2.1 The pieces, and why each one
+
+| Piece | What it is (simple words) | Why we use it |
+|---|---|---|
+| **Next.js API routes** (`src/app/api/...`) | Small server functions that answer the app, like `POST /api/withdrawals` | Same project and same language as the frontend, deployed together on Vercel. No second server to run |
+| **Supabase Postgres** | The database: tables of accounts, transactions and so on | Postgres is the most trusted open database for money; Supabase hosts it, backs it up and adds row-level security |
+| **Supabase Auth** | The login system: passwords, email codes, sessions, two-step login | Writing your own login system is a classic way to get hacked. Supabase's is tested by thousands of companies |
+| **Supabase Storage** | A private file store for Ghana Card photos and selfies | Files need their own safe place, not the database; private buckets give access only to the server |
+| **Payment provider** (Paystack or Hubtel) | The company that actually moves MoMo money in and out | We are not allowed (or able) to touch the MoMo networks directly. A licensed provider does it |
+| **SMS and email providers** | Send the codes and alerts | Reliable delivery in Ghana; Supabase's built-in email is for testing only |
+| **Vercel** | Where the app and API routes run | Already hosts the frontend |
+
+**What we chose not to use, and why:**
+- **A separate backend server** (Express, Java, Go): more to host, secure
+  and pay for, and two codebases to keep in step. Next.js API routes do the job.
+- **Firebase** (used in the older Feenick1 app): its database (Firestore) has
+  no real transactions across many records like Postgres does, and money
+  needs "all or nothing".
+- **Our own password code**: too risky for a money app.
+
+---
+
+## 2.2 The journey of one request
+
+> **In simple words:** when someone taps "Withdraw", the request passes a
+> row of checkpoints. If any one says no, it stops there and nothing changes.
+
+```
+Phone taps "Withdraw GH₵ 500"
+   │  HTTPS (encrypted)
+   ▼
+① proxy.ts         refresh the login cookie; logged-out user → /login
+   ▼
+② API route        POST /api/withdrawals
+   ▼
+③ Guard            who is this? account active? two-step done? PIN entered in the last 5 min?
+   ▼
+④ Check input      zod: amount is a number, > 0, at most 2 decimals; network is MTN/Telecel/AT
+   ▼
+⑤ Rate limit       not more than N withdrawal requests per hour for this person
+   ▼
+⑥ Rules            the same withdrawal rules as the screens (withdrawalModel.ts), run again here
+   ▼
+⑦ Database         one transaction: create the request + hold the money in the ledger
+   ▼
+⑧ Audit log        "user 123 requested WD48291736 for GH₵ 500 from device X at 10:42"
+   ▼
+⑨ Answer           { ok: true, withdrawal } — the same shape the screen already expects
+```
+
+**When it fails:** each step answers `{ ok: false, message }` with a calm,
+plain message, and the screen shows it as it does today. Nothing is half
+done, because step ⑦ is all-or-nothing.
+
+---
+
+## 2.3 Authentication: "who are you?"
+
+> **In simple words:** authentication is proving that the person is the
+> account owner. We use four locks, each stronger: password, email code,
+> two-step code, and the PIN.
+
+### Sessions and cookies
+
+- After a correct log-in, Supabase gives a **session**: a pass that says
+  "this browser belongs to user 123 until a set time".
+- The pass is kept in an **httpOnly cookie**: the browser sends it with
+  every request, but JavaScript on the page **cannot read it**. So if a bad
+  script ever got onto the page, it still couldn't steal the login.
+- Also set: `Secure` (HTTPS only) and `SameSite=Lax` (other websites can't
+  make the browser send it with their forms, which blocks **CSRF**).
+- The package `@supabase/ssr` creates and refreshes these cookies in Next.js.
+- **Remember me** ticked → the cookie lasts 30 days; not ticked → it ends
+  when the browser closes.
+
+### The steps of logging in
+
+| Screen | Server endpoint | What happens |
+|---|---|---|
+| Sign up | `POST /api/auth/sign-up` | Supabase creates the user and stores a **hash** of the password; emails a 6-digit code |
+| Verify email | `POST /api/auth/verify-email` | Checks the code; the account moves to `kyc-investment-goals` |
+| Log in | `POST /api/auth/login` | Checks the password. Same message for every failure. Wrong 5 times → slowed down |
+| Two-step | `POST /api/auth/login/verify` | Only for 2FA users: checks the SMS or authenticator code |
+| Log out | `POST /api/auth/logout` | Deletes the session on the server and the cookie |
+
+### Two-step login: AAL1 and AAL2
+
+Supabase marks every session with an **assurance level**:
+
+- **AAL1**: the password was right.
+- **AAL2**: the password **and** a second factor (SMS or authenticator app) were right.
+
+A user who turned on 2FA can't use the app until their session is AAL2.
+Money actions check this on the server, so skipping the 2FA screen on the
+phone doesn't help an attacker.
+
+### The PIN (our own lock)
+
+The 4-digit PIN is not part of Supabase. It is a second lock **on top of**
+the login, for when the phone is unlocked and someone else picks it up.
+
+- Stored in our `security_settings` table as a slow, salted hash
+  (**Argon2id** or **bcrypt**), never the 4 digits.
+- Checked **on the server** (`POST /api/security/pin/verify`). 5 wrong tries
+  → locked; reset only through a code to the email or phone.
+- The server remembers **when the PIN was last entered**. Money actions
+  (invest, withdraw, change 2FA) require it within the last 5 minutes.
+
+Why a slow hash? A 4-digit PIN has only 10,000 possibilities. A fast hash
+could be guessed in a split second if the database ever leaked. A slow hash
+plus the 5-try lock makes guessing useless.
+
+### Fingerprint and Face ID (WebAuthn)
+
+- The phone makes a **key pair**. The private key never leaves the phone.
+  We store only the **public key**.
+- To unlock, the server sends a random **challenge**; the phone signs it
+  after the fingerprint; the server checks the signature with the public key.
+- Library: `@simplewebauthn/server`.
+
+**When it fails:** fingerprint not available → the user uses the PIN.
+Lost phone → log in elsewhere and remove the old device in the Security centre.
+
+---
+
+## 2.4 The proxy (what used to be called middleware)
+
+> **In simple words:** a doorman at the gate who looks at every visitor
+> before any page opens. Next.js 16 renamed `middleware.ts` to `proxy.ts`
+> (the exact API is checked against the installed Next.js docs before writing it).
+
+It does two jobs only:
+
+1. **Refresh the session cookie**, so people aren't logged out at random.
+2. **Redirect** logged-out visitors from app pages (`/dashboard`,
+   `/withdraw`…) to `/login`.
+
+⚠️ **The proxy is not the security.** A proxy can be misconfigured or
+skipped. Every API route checks the user again itself (2.5). We never rely
+on a single wall; this is called **defence in depth**.
+
+---
+
+## 2.5 The API route pattern (the same five steps everywhere)
+
+> **In simple words:** every route is built from the same reusable parts,
+> so no route can forget a check.
+
+A sketch of what each route will look like (not final code):
+
+```ts
+// src/app/api/withdrawals/route.ts
+export const POST = secureRoute({
+  auth: { aal: "aal2-if-enabled", recentPin: true },  // ③ guard
+  input: withdrawalRequestSchema,                      // ④ zod check
+  rateLimit: { key: "withdrawal-request", max: 5, per: "1h" }, // ⑤
+  async handle({ user, input, db, audit }) {
+    const result = await requestWithdrawal(db, user.id, input); // ⑥⑦ rules + database
+    await audit("withdrawal.requested", result);                // ⑧
+    return result;                                              // ⑨ { ok, … }
+  },
+});
+```
+
+`secureRoute` is written **once**, in `src/server/http/secureRoute.ts`, and
+tested on its own. Its parts:
+
+| Part | Job | When it says no |
+|---|---|---|
+| Guard | Reads the session from the cookie; checks the account is active, the AAL level and a recent PIN | 401 "Please log in again" |
+| Input check | zod schema: types, sizes, allowed values | 400 with a plain message |
+| Rate limit | Counts tries per user and per IP address | 429 "Too many tries. Wait a moment" |
+| Error catch | Any surprise error → logged with a reference number | 500 "Something went wrong" + the reference |
+
+---
+
+## 2.6 Authorization: "what are you allowed to do?"
+
+> **In simple words:** knowing who you are isn't enough. Kofi may see
+> Kofi's transactions, never Ama's. Staff can do only their own job.
+
+### Row-level security (RLS)
+
+A rule inside Postgres itself, on every table. For example:
+
+```sql
+-- a user can read only their own transactions
+create policy "own rows" on transactions
+  for select using (user_id = auth.uid());
+```
+
+Even if our code had a bug that asked for "all transactions", the database
+would return only that user's rows.
+
+### Who may write money tables
+
+- Users can **read** their own money rows. They can **never write** them.
+- Only our server writes, using the **service role key**: a master key that
+  skips RLS. It lives only in server files that start with
+  `import "server-only"`, so it can never be bundled into the phone's code.
+
+### Staff roles
+
+| Role | Can do |
+|---|---|
+| `customer` | Their own account only |
+| `support` | Read customer details and support messages; can't move money |
+| `kyc_reviewer` | Approve or reject ID checks |
+| `finance_maker` | Prepare a payout or declare a period's rate |
+| `finance_checker` | Approve what a **different** maker prepared |
+| `admin` | Manage staff roles; every action logged |
+
+**Maker-checker:** no single person can move money alone. The server refuses
+if the checker is the same person as the maker.
+
+---
+
+## 2.7 The database (planned tables)
+
+> **In simple words:** the database is a set of tables, like spreadsheets
+> with strict rules. Each row is one thing (a user, a payment) and each
+> column is one fact about it.
+
+No tables exist yet. The plan, grouped by job:
+
+| Group | Tables | Holds |
+|---|---|---|
+| People | `profiles`, `security_settings`, `devices`, `staff_roles` | name, phone, step reached; PIN hash, 2FA choice; signed-in devices; who is staff |
+| Identity (KYC) | `kyc_submissions`, `kyc_documents`, `investor_profiles`, `terms_acceptances` | ID check status; file paths in Storage; risk result; which terms version was accepted, when |
+| Products | `packages`, `package_rates` | the four portfolios (moved from code so rates change without an app release); each period's declared rate |
+| Money | `ledger_accounts`, `ledger_entries`, `payments`, `withdrawals`, `returns` | the ledger (2.8); MoMo payments in; withdrawal requests; returns paid |
+| Records | `statements`, `notifications`, `support_requests`, `referrals` | issued statements and letters with their numbers; alerts; messages; invites |
+| Safety | `audit_log`, `rate_limits`, `idempotency_keys`, `webhook_events` | who did what; try counters; "already done" markers; every provider call received |
+
+Rules for every table: RLS on, a `created_at` time, a `user_id` where it
+belongs to a user, and **no deleting of money rows** (mistakes are fixed by
+a new correcting row).
+
+---
+
+## 2.8 Money: the ledger
+
+> **In simple words:** we never store "Kofi's balance = 500" as one number
+> someone could edit. We store every movement, like a bank statement, and
+> the balance is the total of the movements. Every movement is written twice
+> (money leaves one place and arrives in another), so the books always balance.
+
+### Pesewas, not cedis
+
+Amounts are stored as **whole pesewas** (GH₵ 1.00 = 100 pesewas) in a
+`bigint` column. Computers can't store some decimals exactly:
+`0.1 + 0.2` gives `0.30000000000000004`. With whole numbers there is no
+rounding error. GH₵ 1,500.75 is stored as `150075`.
+
+### Double entry, with real numbers
+
+Kofi pays GH₵ 1,500 into InvestWise by MTN MoMo:
+
+| Entry | Account | Debit | Credit |
+|---|---|---|---|
+| 1 | MoMo clearing (money coming in from the provider) | 150000 | |
+| 2 | Kofi · InvestWise | | 150000 |
+
+A month later his GH₵ 52.50 return (from part 1) is paid:
+
+| Entry | Account | Debit | Credit |
+|---|---|---|---|
+| 3 | Returns paid (company) | 5250 | |
+| 4 | Kofi · InvestWise | | 5250 |
+
+Kofi's balance = credits − debits on his account = 150000 + 5250 = **155250
+pesewas = GH₵ 1,552.50**. Every movement's debits equal its credits; a
+database check refuses any movement that doesn't balance.
+
+### Why this matters
+
+- An auditor can trace every cedi from MoMo to the investor and back.
+- Each evening the total in the ledger is compared with the provider's and
+  the custodian bank's statements (**reconciliation**). Any difference, even
+  1 pesewa, raises an alert.
+- Ready for the future: each amount also stores its **currency** (GHS now),
+  and the ledger can hold **fund units** later if the company prices funds
+  daily (NAV, see [words.md](words.md)).
+
+---
+
+## 2.9 Money in: a Mobile Money payment
+
+```
+1. Phone   POST /api/payments/momo { packageId, amount, network }
+2. Server  checks rules → creates payment "pending" → asks the provider to charge
+           the phone number ON THE ACCOUNT (never a number sent by the phone)
+3. Phone   the network shows "Approve GH₵ 1,500?" → user enters their MoMo PIN
+4. Provider → our webhook POST /api/webhooks/payments  "paid"
+5. Server  checks the signature → asks the provider "is this really paid?" →
+           writes the ledger entries → payment "approved" → notification
+6. Phone   the waiting screen asks GET /api/payments/:id every 2 s and sees "approved"
+```
+
+**Webhook** = the provider calling our server. Three protections:
+
+1. **Signature check:** the provider signs each call with a secret only it
+   and we know. A faked "paid" has no valid signature and is rejected.
+2. **Idempotency:** providers sometimes send the same call twice. We record
+   each provider reference in `webhook_events`; the second time, nothing
+   happens. So nobody is credited twice.
+3. **Confirm directly:** before crediting, the server asks the provider's
+   API for the payment's status itself.
+
+**When it fails:** no webhook arrives → a job checks pending payments every
+few minutes with the provider. The user is never charged twice: one pending
+payment at a time (already the rule in `paymentService.ts`).
+
+---
+
+## 2.10 Money out: withdrawals
+
+```
+requested ──(staff check, or automatic under a limit)──▶ approved ──(provider pays)──▶ paid
+     └──(user cancels before approval)──▶ cancelled        └──(fails)──▶ rejected + money back
+```
+
+1. The user asks; the server runs the same rules as the screen
+   (`withdrawalModel.ts`): pre-investment, standard or express; the 1% fee.
+2. The money is **held** in the ledger straight away, so it can't be
+   withdrawn twice.
+3. Approval: two different staff (maker and checker) for large amounts.
+   Small amounts may be approved automatically (limit to be decided).
+4. The provider pays the MoMo number **on the profile**. Its webhook marks
+   it paid, with the same three protections as above.
+
+---
+
+## 2.11 Returns
+
+1. Each period, a `finance_maker` enters the period's rate for each
+   portfolio; a `finance_checker` approves it.
+2. A scheduled job (Supabase **pg_cron** or a Vercel cron) calculates each
+   investor's return with the same formula as the app (part 1, 1.7) and
+   writes ledger entries and a `returns` row with its breakdown.
+3. The investor is notified.
+
+---
+
+## 2.12 Files: ID photos and selfies
+
+- Uploaded to a **private** Supabase Storage bucket, in a folder per user.
+- Checked on the server: file type really is JPEG/PNG (by its content, not
+  its name), size limit, image re-encoded to strip hidden data.
+- Shown to staff only through **signed URLs** that expire after a few minutes.
+- Later: an automatic ID check provider (e.g. Smile ID, which reads Ghana Cards).
+
+---
+
+## 2.13 Everything else
+
+| Feature | How the server does it |
+|---|---|
+| Notifications | A `notifications` row for each event; the app asks for them (later: live updates) |
+| Statements and letters | The server issues the number, stores what was in the document and signs it; `/verify/[number]` asks the server and says "Genuine" or not |
+| Referrals | The server makes each code; pays the 100 points once, when the friend's first payment is confirmed |
+| Support | `support_requests` rows, linked to a transaction if the user picked one |
+| Security centre | Lists `devices` and `audit_log` events; "sign out everywhere" revokes all other sessions in Supabase |
+
+---
+
+## 2.14 Secrets and settings
+
+| Setting | Where it lives | Seen by the phone? |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `.env.local`, Vercel | Yes. Safe, because RLS protects the data |
+| `SUPABASE_SERVICE_ROLE_KEY` | `.env.local`, Vercel | **Never** |
+| Payment, SMS, email keys; webhook secret | `.env.local`, Vercel | **Never** |
+
+Rule: only names starting with `NEXT_PUBLIC_` reach the phone. `.env.local`
+is never committed (it's in `.gitignore`); `.env.example` lists the names
+with no values.
+
+---
+
+## 2.15 Errors, logs and monitoring
+
+- Every unexpected error is logged with a **reference number**, and the user
+  sees "Something went wrong (ref ABC123)", which they can quote to support.
+- Logs never contain passwords, PINs, codes, full card or ID numbers.
+- A monitoring tool (e.g. Sentry) alerts us when a route keeps failing.
+
+---
+
+## 2.16 Three copies of the app
+
+| Copy | Database | Money | Who uses it |
+|---|---|---|---|
+| Local | Supabase local or a dev project | provider **test mode** | developers |
+| Staging | its own Supabase project | provider test mode | the team, before release |
+| Production | its own Supabase project | real | customers |
+
+Production data is never copied to the other two.
+
+---
+
+## 2.17 Where the backend code will live
+
+```
+src/
+├── app/api/…            the API routes (thin: they call secureRoute and a server function)
+├── server/              ⚠️ server-only code (each file starts with import "server-only")
+│   ├── http/            secureRoute, guard, rate limit, errors
+│   ├── db/              the Supabase clients (user and service role)
+│   ├── ledger/          posting and reading money movements
+│   ├── providers/       payment, SMS, email: each behind our own interface
+│   └── audit/           the audit log
+└── supabase/migrations/ the SQL that creates each table, one dated file per change
+```
+
+Providers sit behind **our own interface** (e.g. `PaymentProvider.charge()`),
+so switching from Hubtel to Paystack, or adding a provider for another
+country, means writing one new file, not changing the app.
+
+---
+
+## 2.18 Build order
+
+| # | Step | Why this order |
+|---|---|---|
+| 1 | Foundations: Supabase projects, env, `secureRoute`, audit log, first migrations | Everything else stands on these |
+| 2 | Accounts: sign-up, email code, log-in, 2FA, password reset, PIN, profile, step | Nothing works without real users |
+| 3 | KYC: uploads, investor profile, terms acceptances, staff review | Required by law before taking money |
+| 4 | Money in: packages table, ledger, MoMo payments + webhook | The core of trust |
+| 5 | Returns and money out: rates, returns job, withdrawals, maker-checker | Depends on the ledger |
+| 6 | The rest: notifications, statements, referrals, support, security centre | Lower risk |
+| 7 | Staff console at `/ops`, monitoring, backups, security test, demo mode off | Launch readiness |

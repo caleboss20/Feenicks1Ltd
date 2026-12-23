@@ -1,0 +1,68 @@
+# Word list
+
+> Every technical word used in these docs, in plain English. Add a word here
+> the first time a doc uses it.
+
+| Word | What it means |
+|---|---|
+| **AAL1 / AAL2** | Supabase's "assurance level" for a login. AAL1: the password was right. AAL2: the password and a second code were right |
+| **API** | A set of addresses on our server that the app calls to ask for something or to do something, e.g. `POST /api/withdrawals` |
+| **API route** | One of those addresses, written as a small function in `src/app/api/` |
+| **Argon2id / bcrypt** | Slow, salted hashing methods made for passwords and PINs. Slow on purpose, so guessing takes too long |
+| **ASVS** | OWASP's Application Security Verification Standard: a detailed checklist of security requirements, in levels 1 to 3 |
+| **Audit log** | A record of every important action (who, what, when, where) that is never edited |
+| **Authentication** | Proving who you are (password, code, PIN) |
+| **Authorization** | Deciding what you're allowed to do once we know who you are |
+| **Backend** | The part of the app that runs on our server: data, rules, money |
+| **bigint** | A database column type for very large whole numbers. We store pesewas in it |
+| **Bucket** | A folder in Supabase Storage with its own access rules |
+| **Clickjacking** | Showing our page invisibly inside another site so the user clicks our buttons without knowing |
+| **Cookie** | A small piece of data the browser keeps and sends back to our server with each request |
+| **CSP (Content Security Policy)** | A header that tells the browser which scripts and sources a page may use |
+| **CSRF** | Cross-site request forgery: a fake website making your browser send a request to our site as you |
+| **Custodian** | A bank that holds investors' money and assets, kept apart from the company's own money |
+| **Database transaction** | A group of database changes that all happen, or none do. Money never half-moves |
+| **Defence in depth** | Several layers of protection, so one failure doesn't open everything |
+| **Demo mode** | The switch that makes the app work with no server, keeping pretend accounts in the browser |
+| **Double entry** | Writing every money movement twice: out of one account, into another. Debits always equal credits |
+| **Endpoint** | Same as API route: one address on the server |
+| **Environment variable (env)** | A setting kept outside the code, like a key or a URL, in `.env.local` or on Vercel |
+| **Fail closed** | When something is unclear or breaks, the answer is "no" rather than "yes" |
+| **Frontend** | The part of the app on the phone: screens and buttons |
+| **Hash** | A one-way scramble of a password. The server can check a password against it but can't turn it back |
+| **HSTS** | A header telling browsers to use only HTTPS for our site |
+| **HTTPS** | The encrypted version of web traffic. Nobody between the phone and the server can read it |
+| **httpOnly cookie** | A cookie that JavaScript on the page can't read, so a bad script can't steal it |
+| **Idempotency** | Doing the same request twice has the same effect as doing it once. Stops double credits |
+| **Injection** | Tricking a server into running typed text as a command |
+| **KYC** | "Know your customer": checking a person's identity (Ghana Card, selfie) before they invest |
+| **Ledger** | The list of every money movement. Balances are added up from it |
+| **localStorage** | Storage inside the browser on one device. Anyone using that device can read and change it |
+| **Maker-checker** | One person prepares a money action, a different person approves it |
+| **Middleware / proxy** | Code that runs before every page or request. Next.js 16 calls it `proxy.ts` |
+| **Migration** | A dated SQL file that creates or changes database tables, kept in the code so every copy of the database matches |
+| **NAV (net asset value)** | The price of one share (unit) of a fund, worked out every day. GH₵ 1,000 at GH₵ 10 a unit buys 100 units |
+| **OWASP** | The Open Worldwide Application Security Project, a non-profit that publishes web security guidance |
+| **Parameterised query** | Sending values to the database separately from the command, so they can never be run as code |
+| **PBKDF2** | A hashing method (used in demo mode) that repeats a hash many times to make guessing slow |
+| **pesewa** | One hundredth of a cedi. GH₵ 1.00 = 100 pesewas |
+| **pg_cron** | A Postgres add-on that runs jobs on a schedule, e.g. calculating returns |
+| **Postgres** | The database Supabase uses. Trusted for decades by banks and big companies |
+| **PWA** | Progressive web app: a website that installs on a phone like an app |
+| **Rate limit** | A cap on tries in a time, e.g. 5 log-ins a minute |
+| **Reconciliation** | Comparing our records with the bank's or provider's every day to catch any difference |
+| **RLS (row-level security)** | Rules inside Postgres that decide which rows each user can see or change |
+| **Route group** | A Next.js folder in brackets, like `(auth)`, that groups pages without appearing in the URL |
+| **Salt** | Random data added to a password before hashing, so two equal passwords get different hashes |
+| **SameSite** | A cookie setting that stops other websites from sending our cookie with their requests |
+| **Service file** | A `…Service.ts` file: the only place screens ask for data |
+| **Service role key** | Supabase's master key that skips RLS. Server only, never in the phone |
+| **Session** | The "you're logged in" pass a server gives after a correct login |
+| **Signed URL** | A link to a private file that works only for a few minutes |
+| **Supabase** | A hosted service that gives us Postgres, login (Auth) and file storage |
+| **Supply chain (software)** | The libraries and tools our app depends on. If one is hacked, we can be too |
+| **TOTP** | Time-based one-time password: the 6-digit codes an authenticator app shows, changing every 30 seconds |
+| **Webhook** | A provider calling our server to tell us something happened, e.g. "payment paid" |
+| **WebAuthn** | The web standard for fingerprint and Face ID login using a key pair |
+| **XSS** | Cross-site scripting: getting script code to run in another person's browser |
+| **zod** | A library that checks data has the right shape before we use it |

@@ -16,6 +16,8 @@ Built for **Feenicks1 Solutions Ltd** · [Live demo](https://feenicksoneltd.verc
 
 ---
 
+> **How it works, in detail:** see [docs/README.md](docs/README.md): the frontend, the backend architecture, security (OWASP) and a word list, written for beginners.
+
 ## What it is
 
 Feenicks1 is the customer app for a Ghanaian investment company. People sign up, verify their identity, pick one of four portfolios (from GH₵ 140), pay in with Mobile Money, follow their returns and withdraw under published rules. It's a web app that installs on a phone like a native app.
