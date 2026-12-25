@@ -4,6 +4,7 @@ import { assertSafeServerConfig, parseServerConfig } from "./serverConfig";
 const URL = "https://abcdxyz.supabase.co";
 const PUBLISHABLE = "sb_publishable_example";
 const SECRET = "sb_secret_example";
+const DEVICE_SECRET = "d".repeat(48);
 
 describe("parseServerConfig", () => {
   it("defaults to a local copy with demo mode on and no backend", () => {
@@ -43,8 +44,20 @@ describe("parseServerConfig", () => {
       NEXT_PUBLIC_SUPABASE_URL: URL,
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE,
       SUPABASE_SECRET_KEY: SECRET,
+      TRUSTED_DEVICE_SECRET: DEVICE_SECRET,
     });
     expect(config.problems).toEqual([]);
+    expect(config.trustedDeviceSecret).toBe(DEVICE_SECRET);
+  });
+
+  it("needs a trusted-device secret in production, and refuses a short one anywhere", () => {
+    const production = parseServerConfig({ APP_ENV: "production", NEXT_PUBLIC_DEMO_MODE: "false" });
+    expect(production.problems).toContain("Production needs TRUSTED_DEVICE_SECRET.");
+
+    const short = parseServerConfig({ TRUSTED_DEVICE_SECRET: "too-short" });
+    expect(short.trustedDeviceSecret).toBeNull(); // no device is remembered: fail closed
+    expect(short.problems.some((problem) => problem.includes("TRUSTED_DEVICE_SECRET"))).toBe(true);
+    expect(short.problems.join(" ")).not.toContain("too-short");
   });
 
   it("catches a secret key pasted into the public variable", () => {

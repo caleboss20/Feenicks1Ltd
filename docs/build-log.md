@@ -7,6 +7,81 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: build step 2, part 2 (who is logged in, remembered devices, Forgot PIN)
+
+- **What:**
+  - **`GET /api/me`:** the logged-in person's own email, step, two-step
+    method and PIN state, read as the user (RLS) with only non-secret
+    columns, never cached. `useCurrentAccount` uses it when demo mode is off
+    (`liveAccount.ts`), so the logged-in screens open with real accounts.
+  - **Question 13 decided:** 6 code boxes with demo mode off; 4 in demo.
+  - **Question 14, "remember this device":** our own sealed cookie (HMAC-SHA256,
+    httpOnly, Secure, SameSite=Strict, `/api` only, 30 days, tied to the
+    user), signed with the new server-only `TRUSTED_DEVICE_SECRET` (in
+    `.env.example` and the settings check; production refuses to start
+    without it). "Sign out of other devices" (Security centre) ends the
+    other Supabase sessions and forgets every remembered device; a password
+    reset forgets them too.
+  - **Question 15, Forgot PIN by email:** code to the account's own email
+    through Supabase Auth → a one-time pass (10 minutes, kept only as a
+    fingerprint) → new PIN, unlocked, tries back to 0.
+  - **Auto-lock on the server:** `POST /api/security/lock`, and every new
+    log-in, clear "PIN entered", so the PIN is asked again on the server too.
+  - **Migration 3** (`20261225000003_devices_and_pin_reset.sql`), **applied
+    online** after the founder's yes (dry run first; `migration list` shows
+    all three migrations on both sides): three server-only columns on
+    `security_settings`.
+  - **Privacy check without Docker:** `npm run check:rls`.
+- **OWASP risks handled, in simple words:**
+  - **A01 access control:** `/api/me` only ever shows your own account; the
+    Forgot-PIN code must belong to you; a remembered-device note can't be
+    moved to someone else's account; the new columns are hidden from users.
+  - **A02 settings:** the new secret is checked at start-up (missing in
+    production → no start; too short → no device remembered); every answer
+    is no-store.
+  - **A04 cryptography:** HMAC-SHA256 seals, constant-time comparisons,
+    passes stored only as SHA-256 fingerprints, a secret of 32+ characters.
+  - **A05 input:** every new route has a zod schema (6-digit code, 43-character pass).
+  - **A06 abuse cases thought through:** a stolen remembered-device cookie
+    still needs the password and the PIN, lasts at most 30 days and can be
+    cancelled; someone in the user's email can reset the PIN but still
+    needs the password and two-step to reach it.
+  - **A07 login:** rate limits on Forgot PIN (3 codes an hour, 5 checks in
+    15 minutes) and the new routes; the 5-try lock is never skipped; the
+    PIN is asked again after every log-in and lock.
+  - **A09 logging:** audit lines for device remembered, log-in by remembered
+    device, devices forgotten, app locked, and every Forgot-PIN step.
+  - **A10 fail closed:** no secret, no database answer, or a bad cookie → not
+    remembered; `/api/me` failing → treated as logged out.
+- **The checklist before shipping** (part 3):
+  1. Every route uses `secureRoute` with a schema where it takes input, and a rate limit: ✅
+  2. New columns hidden by RLS and column rights: ✅; a test that another
+     user can't read them: written twice (`check:rls`, pgTAP), 🔜 not run yet
+  3. The server decides everything (whose email gets the code, which user a
+     cookie is for): ✅
+  4. Money changes: none in this step
+  5. A repeated request does no harm: a pass works once; forgetting devices twice is harmless: ✅
+  6. Timeout or error → fails closed: ✅
+  7. Secrets server-only, nothing sensitive in logs: ✅
+  8. Docs and build log updated: ✅
+- **Design changed:** none. Demo mode unchanged. With demo mode off only, the
+  Forgot PIN screen still says "We'll text a code to your phone" while the
+  code goes by email: the wording waits for the founder.
+- **Checked:**
+  - `npm test`: 69 tests passed in 7 files (new: the sealed device cookie,
+    the Forgot-PIN pass, the new setting).
+  - `npm run lint`, `npm run typecheck`, `npm run build`: clean, 20 API routes.
+  - In the browser at localhost:3100 (demo mode): sign-up → 4-box code →
+    log-in → "Why are you investing?", no console errors.
+  - The new routes, called by hand: logged out → 401, bad input → 400,
+    `no-store` on `/api/me`, wrong method → 405.
+- **Not done yet:** `npm run check:rls` (needs `SUPABASE_SECRET_KEY`); the
+  "Magic Link" email template showing `{{ .Token }}`; `TRUSTED_DEVICE_SECRET`
+  in `.env.local`; name, phone and picture in `/api/me` (with KYC).
+- **Next:** build step 3, KYC.
+
+---
+
 ## 23 Dec 2026: build step 2, accounts (the `identity` module)
 
 - **What:**

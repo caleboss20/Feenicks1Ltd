@@ -58,3 +58,12 @@ export const resetCompleteInput = z.object({
 export const pinInput = z.object({ pin: z.string().max(10) });
 
 export const authenticatorCodeInput = z.object({ code: z.string().regex(/^\d{6}$/) });
+
+/** Forgot PIN: the 6-digit code from the email. */
+export const pinResetCodeInput = z.object({ code: z.string().regex(/^\d{6}$/) });
+
+/** Forgot PIN: the one-time pass (43 characters of base64url) and the new PIN. */
+export const pinResetInput = z.object({
+  resetToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  pin: z.string().max(10),
+});

@@ -1,6 +1,9 @@
 import "server-only";
 
-import { supabaseAsUser } from "@/server/db/supabaseClients";
+import { cookies } from "next/headers";
+import { readServerConfig } from "@/server/platform/config/serverConfig";
+import { isTrustedDeviceFor, TRUSTED_DEVICE_COOKIE } from "@/server/platform/security/trustedDevice";
+import { supabaseAsServer, supabaseAsUser } from "@/server/db/supabaseClients";
 import { takeRateLimitToken } from "@/server/platform/security/rateLimit";
 import { COMMON_MESSAGES, ExpectedProblem, HTTP_STATUS } from "./apiAnswer";
 import { createSecureRoute, type AssuranceLevel, type AuthenticatedUser } from "./secureRoute";
@@ -25,13 +28,41 @@ async function currentUser(): Promise<AuthenticatedUser | null> {
   return { id: data.user.id, email: data.user.email ?? null };
 }
 
-async function assuranceLevel(): Promise<{ current: AssuranceLevel; next: AssuranceLevel }> {
+async function assuranceLevel(userId: string): Promise<{ current: AssuranceLevel; next: AssuranceLevel }> {
   const supabase = await supabaseAsUser();
   if (!supabase) throw new ExpectedProblem(HTTP_STATUS.serviceUnavailable, COMMON_MESSAGES.notAvailable);
   // Reads the level from the session that currentUser() has just confirmed.
   const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (error || !data) return { current: null, next: null }; // unknown → treated as "no" by secureRoute
-  return { current: asLevel(data.currentLevel), next: asLevel(data.nextLevel) };
+  const level = { current: asLevel(data.currentLevel), next: asLevel(data.nextLevel) };
+
+  // Two-step on but not done in this session: a remembered device counts as done
+  // (decision of 25 Dec 2026), if its sealed note is good (trustedDevice.ts).
+  if (level.current === "aal1" && level.next === "aal2" && (await isRememberedDevice(userId))) {
+    return { current: "aal2", next: "aal2" };
+  }
+  return level;
+}
+
+/** True if this browser holds a good "remember this device" note for this user. */
+export async function isRememberedDevice(userId: string): Promise<boolean> {
+  const secret = readServerConfig().trustedDeviceSecret;
+  const note = (await cookies()).get(TRUSTED_DEVICE_COOKIE)?.value;
+  const server = supabaseAsServer();
+  if (!secret || !note || !server) return false; // anything missing → not remembered (fail closed)
+
+  // The "forget my devices" time is server-only, so it is read with the secret key.
+  const { data, error } = await server
+    .from("security_settings")
+    .select("trusted_devices_reset_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error || !data) return false;
+  return isTrustedDeviceFor(note, {
+    userId,
+    secret,
+    forgottenBefore: data.trusted_devices_reset_at ? new Date(data.trusted_devices_reset_at) : null,
+  });
 }
 
 /** Only the two levels we know; anything else counts as unknown (null), which secureRoute refuses. */

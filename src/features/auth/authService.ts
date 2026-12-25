@@ -6,6 +6,7 @@ import { recordSecurityEvent } from "@/features/security/securityActivity";
 import { maskGhanaPhone } from "@/lib/maskContactDetails";
 import { verifyTotp } from "@/lib/totp";
 import { postToApi } from "@/lib/apiClient";
+import { forgetCurrentAccount, refreshCurrentAccount } from "./liveAccount";
 import { ACCOUNT_STEPS, type AccountStep } from "./accountProgress";
 import type { LoginValues, SignUpValues } from "./authValidation";
 
@@ -155,6 +156,7 @@ export async function logIn(values: LoginValues): Promise<LogInResult> {
   >("/api/auth/login", values);
   if (!answer.ok) return answer;
   if (answer.status === "two-factor-required") return { ok: true, status: answer.status, challenge: answer.challenge };
+  await refreshCurrentAccount();
   return { ok: true, status: "signed-in", email: answer.email, nextStep: knownStep(answer.nextStep) };
 }
 
@@ -175,7 +177,7 @@ export async function verifyLoginCode(
 ): Promise<{ ok: true; nextStep: AccountStep } | { ok: false; message: string }> {
   // Live: POST /api/auth/login/verify  { challengeToken, code, rememberDevice }
   //   Supabase checks the authenticator code and raises the session to AAL2.
-  //   "Remember this device" is not offered by Supabase yet, so live mode asks each time.
+  //   "Remember this device": a sealed httpOnly cookie for 30 days (server's trustedDevice.ts).
   if (Date.now() > challenge.expiresAt) {
     return { ok: false, message: "This sign-in has expired. Please log in again." };
   }
@@ -209,7 +211,9 @@ export async function verifyLoginCode(
     code,
     rememberDevice,
   });
-  return answer.ok ? { ok: true, nextStep: knownStep(answer.nextStep) } : answer;
+  if (!answer.ok) return answer;
+  await refreshCurrentAccount();
+  return { ok: true, nextStep: knownStep(answer.nextStep) };
 }
 
 /**
@@ -252,7 +256,9 @@ export async function verifyEmailCode(email: string, code: string): Promise<Auth
     demo.advanceStep(email, "kyc-investment-goals");
     return { ok: true };
   }
-  return asAuthResult(await postToApi("/api/auth/verify-email", { email, code }));
+  const result = asAuthResult(await postToApi("/api/auth/verify-email", { email, code }));
+  if (result.ok) await refreshCurrentAccount();
+  return result;
 }
 
 /** Ends the session on this device. */
@@ -263,6 +269,7 @@ export async function logOut(): Promise<void> {
     return;
   }
   await postToApi("/api/auth/logout");
+  forgetCurrentAccount();
 }
 
 /** Social log-in providers shown under "or continue with". */

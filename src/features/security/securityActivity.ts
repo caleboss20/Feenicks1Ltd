@@ -1,4 +1,5 @@
 import { IS_DEMO_MODE } from "@/config/demoMode";
+import { postToApi } from "@/lib/apiClient";
 import * as demo from "@/demo/demoAccounts";
 import { describeThisDevice } from "@/lib/device";
 
@@ -86,9 +87,16 @@ export function recordSecurityEvent(email: string, kind: SecurityEventKind): voi
   demo.updateAccount(email, { securityEvents: [event, ...(account.securityEvents ?? [])].slice(0, MAX_EVENTS) });
 }
 
-/** Signs every other device out, leaving this one. TODO(api): revoke their sessions on the server. */
+/**
+ * Signs every other device out, leaving this one. Live: the server ends the
+ * other sessions in Supabase and forgets every "remembered device" (so each must
+ * pass two-step again), and writes an audit line.
+ */
 export function signOutOtherDevices(email: string): void {
-  if (!IS_DEMO_MODE) return;
+  if (!IS_DEMO_MODE) {
+    void postToApi("/api/security/devices/forget");
+    return;
+  }
   const account = demo.findAccount(email);
   if (!account) return;
   const id = thisDeviceId();

@@ -5,6 +5,7 @@ import { recordSecurityEvent } from "./securityActivity";
 import { notify, notifySessionAccount } from "@/demo/demoNotifications";
 import { buildOtpAuthUri, generateTotpSecret, verifyTotp } from "@/lib/totp";
 import { postToApi } from "@/lib/apiClient";
+import { refreshCurrentAccount } from "@/features/auth/liveAccount";
 import { confirmWithDevice, createDeviceCredential, guessBiometricKind, randomChallenge } from "@/lib/webAuthn";
 
 /**
@@ -16,7 +17,8 @@ import { confirmWithDevice, createDeviceCredential, guessBiometricKind, randomCh
  *
  * With demo mode off, the PIN, the authenticator app and "finish setup" call
  * our API (/api/security/…, /api/account/…, built in src/server/modules/identity).
- * SMS codes, Forgot PIN and fingerprint wait for later steps and say so.
+ * Forgot PIN sends its code by email (no SMS provider yet). SMS codes and
+ * fingerprint wait for later steps and say so.
  */
 
 export type SecurityResult = { ok: true } | { ok: false; message: string };
@@ -24,6 +26,13 @@ export type SecurityResult = { ok: true } | { ok: false; message: string };
 /** Our server's answer, narrowed to what the screens use. */
 function asSecurityResult(answer: { ok: boolean; message?: string }): SecurityResult {
   return answer.ok ? { ok: true } : { ok: false, message: answer.message ?? "Something went wrong. Please try again in a moment." };
+}
+
+/** Calls a route, and on success asks the server who is here again (step or PIN state changed). */
+async function postAndRefresh(path: string, body?: unknown): Promise<SecurityResult> {
+  const result = asSecurityResult(await postToApi(path, body));
+  if (result.ok) await refreshCurrentAccount();
+  return result;
 }
 
 /** What live mode says for features that wait for an SMS provider or a later build step. */
@@ -76,7 +85,7 @@ export async function createPin(pin: string): Promise<SecurityResult> {
     demo.markUnlocked();
     return { ok: true };
   }
-  return asSecurityResult(await postToApi("/api/security/pin", { pin }));
+  return postAndRefresh("/api/security/pin", { pin });
 }
 
 /**
@@ -232,7 +241,7 @@ export async function verifyPin(pin: string): Promise<SecurityResult> {
     demo.markUnlocked();
     return { ok: true };
   }
-  return asSecurityResult(await postToApi("/api/security/pin/verify", { pin }));
+  return postAndRefresh("/api/security/pin/verify", { pin });
 }
 
 /**
@@ -245,7 +254,7 @@ export async function completeAccountSetup(): Promise<SecurityResult> {
     finishSetup();
     return { ok: true };
   }
-  return asSecurityResult(await postToApi("/api/account/setup-complete"));
+  return postAndRefresh("/api/account/setup-complete");
 }
 
 /** The ways a user can prove it's them (see ChooseTwoFactorMethodScreen). */
@@ -284,8 +293,13 @@ export async function confirmTwoFactorSmsCode(code: string): Promise<SecurityRes
  * the PIN or fingerprint / Face ID is needed to continue.
  */
 export async function lockApp(): Promise<void> {
-  // TODO(api): optionally POST /api/security/lock so the server also requires a re-check.
-  if (IS_DEMO_MODE) demo.lockSession();
+  // Live: POST /api/security/lock, so the server also asks for the PIN again
+  //   (and money actions stop until it is entered).
+  if (IS_DEMO_MODE) {
+    demo.lockSession();
+    return;
+  }
+  await postAndRefresh("/api/security/lock");
 }
 
 /* ── Forgot PIN ──────────────────────────────────────────────────────── */
@@ -302,25 +316,25 @@ export type PinResetCodeResult = { ok: true; resetToken: string } | { ok: false;
  *   - rate-limit sends; codes single-use, expire after ~10 minutes
  */
 export async function requestPinResetCode(): Promise<SecurityResult> {
-  // TODO(api): POST /api/security/pin/reset/request, once an SMS provider is chosen (docs/4-decisions.md).
-  //   Until then a locked PIN stays locked in live mode. There is no back door around the lock.
+  // Live: POST /api/security/pin/reset/request. Until there is an SMS provider the
+  //   code goes to the account's own email (decision of 25 Dec 2026).
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     return { ok: true };
   }
-  return NOT_AVAILABLE_YET;
+  return asSecurityResult(await postToApi("/api/security/pin/reset/request"));
 }
 
 /** Forgot PIN, step 2: checks the code; returns a one-time reset token. Demo accepts any code. */
 export async function verifyPinResetCode(code: string): Promise<PinResetCodeResult> {
-  // TODO(api): POST /api/security/pin/reset/verify  { code } → { resetToken }
-  // Wrong code → { ok: false, message: "That code isn't right. Check your messages and try again." }
-  void code;
+  // Live: POST /api/security/pin/reset/verify  { code } → { resetToken } (a one-time pass, 10 minutes)
   if (IS_DEMO_MODE) {
+    void code;
     await wait(DEMO_DELAY_MS);
     return { ok: true, resetToken: "demo-pin-reset" };
   }
-  return { ok: false, message: "Something went wrong. Please try again in a moment." };
+  const answer = await postToApi<{ resetToken: string }>("/api/security/pin/reset/verify", { code });
+  return answer.ok ? { ok: true, resetToken: answer.resetToken } : answer;
 }
 
 /**
@@ -328,10 +342,10 @@ export async function verifyPinResetCode(code: string): Promise<PinResetCodeResu
  * The new PIN must differ from the current one. Unlocks the app on success.
  */
 export async function resetPin(resetToken: string, newPin: string): Promise<SecurityResult> {
-  // TODO(api): POST /api/security/pin/reset  { resetToken, pin }
-  //   The server re-checks the PIN rules and stores only a hash.
-  void resetToken;
+  // Live: POST /api/security/pin/reset  { resetToken, pin }. The server re-checks the
+  //   PIN rules, stores only a hash, puts the wrong-try count back to 0 and unlocks.
   if (IS_DEMO_MODE) {
+    void resetToken;
     await wait(DEMO_DELAY_MS);
     const email = demo.getSessionEmail();
     if (email && (await demo.checkPin(email, newPin))) {
@@ -350,7 +364,7 @@ export async function resetPin(resetToken: string, newPin: string): Promise<Secu
     demo.markUnlocked();
     return { ok: true };
   }
-  return { ok: false, message: "Something went wrong. Please try again in a moment." };
+  return postAndRefresh("/api/security/pin/reset", { resetToken, pin: newPin });
 }
 
 /* ── Authenticator app (TOTP) ────────────────────────────────────────── */
@@ -406,5 +420,5 @@ export async function confirmAuthenticatorSetup(secret: string, code: string): P
     finishSetup();
     return { ok: true };
   }
-  return asSecurityResult(await postToApi("/api/security/two-factor/authenticator/confirm", { code }));
+  return postAndRefresh("/api/security/two-factor/authenticator/confirm", { code });
 }

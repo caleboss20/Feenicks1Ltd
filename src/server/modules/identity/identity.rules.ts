@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { ACCOUNT_STEPS, isStepAfter, type AccountStep } from "@/features/auth/accountProgress";
 import { getPinWeakness, PIN_LENGTH } from "@/features/security/pinValidation";
 
@@ -24,6 +24,9 @@ export const TWO_STEP_CHALLENGE_SECONDS = 10 * 60;
 
 /** How long the password-reset pass (after a correct code) stays usable: 10 minutes. */
 export const PASSWORD_RESET_PASS_SECONDS = 10 * 60;
+
+/** How long the Forgot-PIN pass (after a right email code) stays usable: 10 minutes. */
+export const PIN_RESET_PASS_SECONDS = 10 * 60;
 
 /**
  * Why a PIN can't be used, or null if it's fine. The server checks again
@@ -75,9 +78,5 @@ export function contactFingerprint(contact: string): string {
   return createHash("sha256").update(contact.trim().toLowerCase()).digest("hex").slice(0, 32);
 }
 
-/** Compares two short secrets in constant time, so the time taken gives nothing away. */
-export function sameSecret(a: string, b: string): boolean {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
+/** Constant-time comparison, shared with the rest of the server. */
+export { sameSecret } from "@/server/platform/security/secretCompare";

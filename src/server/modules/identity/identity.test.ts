@@ -3,7 +3,15 @@ import { ExpectedProblem } from "@/server/platform/http/apiAnswer";
 import { hashPin, pinMatches } from "./identity.pinHash";
 import { contactFingerprint, isPinLocked, mayCompleteSetupAt, mayCreatePinAt, pinProblem, sameSecret } from "./identity.rules";
 import { logInInput, pinInput, resetCompleteInput, signUpInput, verifyEmailInput } from "./identity.schema";
-import { createPin, IDENTITY_MESSAGES, verifyPin, type PinConnections } from "./identity.service";
+import { sha256Hex } from "@/server/platform/security/secretCompare";
+import {
+  createPin,
+  IDENTITY_MESSAGES,
+  resetPinWithPass,
+  verifyPin,
+  type PinConnections,
+  type PinResetConnections,
+} from "./identity.service";
 
 /**
  * Tests for the identity module: the pure rules, the input checks, and the
@@ -187,5 +195,51 @@ describe("verifyPin", () => {
 
   it("says so when there is no PIN yet", async () => {
     expect(await problemOf(verifyPin(AMA, "4821", FACTS, fakePinStore().connections))).toBe(IDENTITY_MESSAGES.noPinYet);
+  });
+});
+
+describe("resetPinWithPass (Forgot PIN, last step)", () => {
+  const PASS = "p".repeat(43);
+  const NOW = Date.parse("2026-12-25T10:00:00Z");
+  const fakeHash = (pin: string) => `argon2id-fake-${pin}`;
+
+  function fakeReset(stored: { passHash?: string | null; expiresAt?: Date | null } = {}) {
+    const saved: string[] = [];
+    const audit = vi.fn(async () => {});
+    const use: PinResetConnections = {
+      readPinResetPass: async () => ({
+        passHash: stored.passHash === undefined ? sha256Hex(PASS) : stored.passHash,
+        expiresAt: stored.expiresAt === undefined ? new Date(NOW + 5 * 60_000) : stored.expiresAt,
+        currentPinHash: fakeHash("4821"),
+      }),
+      saveNewPin: async (_id, hash) => {
+        saved.push(hash);
+      },
+      audit,
+      hashPin: async (pin) => fakeHash(pin),
+      pinMatches: async (hash, pin) => hash === fakeHash(pin),
+      now: () => NOW,
+    };
+    return { use, saved, audit };
+  }
+
+  it("saves the new PIN with a good pass (saveNewPin also unlocks and resets the tries)", async () => {
+    const { use, saved, audit } = fakeReset();
+    await resetPinWithPass(AMA, PASS, "7395", FACTS, use);
+    expect(saved).toEqual([fakeHash("7395")]);
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "security.pin-reset" }));
+  });
+
+  it("refuses a wrong, expired or missing pass", async () => {
+    expect(await problemOf(resetPinWithPass(AMA, "q".repeat(43), "7395", FACTS, fakeReset().use))).toBe(IDENTITY_MESSAGES.pinResetExpired);
+    const expired = fakeReset({ expiresAt: new Date(NOW - 1) }).use;
+    expect(await problemOf(resetPinWithPass(AMA, PASS, "7395", FACTS, expired))).toBe(IDENTITY_MESSAGES.pinResetExpired);
+    const none = fakeReset({ passHash: null, expiresAt: null }).use;
+    expect(await problemOf(resetPinWithPass(AMA, PASS, "7395", FACTS, none))).toBe(IDENTITY_MESSAGES.pinResetExpired);
+  });
+
+  it("refuses a weak PIN or the same PIN as before", async () => {
+    expect(await problemOf(resetPinWithPass(AMA, PASS, "1234", FACTS, fakeReset().use))).toMatch(/sequences/);
+    expect(await problemOf(resetPinWithPass(AMA, PASS, "4821", FACTS, fakeReset().use))).toBe(IDENTITY_MESSAGES.samePinAsBefore);
   });
 });

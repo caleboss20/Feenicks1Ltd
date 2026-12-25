@@ -91,12 +91,21 @@ export async function readStoredPin(userId: string): Promise<StoredPin> {
   };
 }
 
-/** Saves a new PIN hash: tries back to 0, unlocked, and "entered just now". */
+/** Saves a new PIN hash: tries back to 0, unlocked, "entered just now", any reset pass removed. */
 export async function saveNewPin(userId: string, pinHash: string): Promise<void> {
   const now = new Date().toISOString();
   const { error } = await serverClient()
     .from("security_settings")
-    .update({ pin_hash: pinHash, pin_set_at: now, pin_failed_attempts: 0, pin_locked_at: null, pin_verified_at: now })
+    .update({
+      pin_hash: pinHash,
+      pin_set_at: now,
+      pin_failed_attempts: 0,
+      pin_locked_at: null,
+      pin_verified_at: now,
+      // A used Forgot-PIN pass can never be used again.
+      pin_reset_token_hash: null,
+      pin_reset_expires_at: null,
+    })
     .eq("user_id", userId);
   if (error) throw new Error(`Saving the PIN failed: ${error.message}`);
 }
@@ -122,4 +131,82 @@ export async function recordWrongPin(userId: string, maxTries: number): Promise<
 export async function saveTwoFactorMethod(userId: string, method: "authenticator-app"): Promise<void> {
   const { error } = await serverClient().from("security_settings").update({ two_factor_method: method }).eq("user_id", userId);
   if (error) throw new Error(`Saving the two-step method failed: ${error.message}`);
+}
+
+/** Locks the app on the server: the PIN must be entered again (also ends "PIN in the last 5 minutes"). */
+export async function clearPinEntered(userId: string): Promise<void> {
+  const { error } = await serverClient().from("security_settings").update({ pin_verified_at: null }).eq("user_id", userId);
+  if (error) throw new Error(`Locking the app failed: ${error.message}`);
+}
+
+/* ── Remembered devices ───────────────────────────────────────────────── */
+
+/** "Forget my devices": every remembered-device note written before now stops working. */
+export async function forgetRememberedDevices(userId: string): Promise<void> {
+  const { error } = await serverClient()
+    .from("security_settings")
+    .update({ trusted_devices_reset_at: new Date().toISOString() })
+    .eq("user_id", userId);
+  if (error) throw new Error(`Forgetting devices failed: ${error.message}`);
+}
+
+/* ── Forgot PIN ───────────────────────────────────────────────────────── */
+
+/** Keeps the fingerprint of a new one-time Forgot-PIN pass and when it expires. */
+export async function savePinResetPass(userId: string, passHash: string, expiresAt: Date): Promise<void> {
+  const { error } = await serverClient()
+    .from("security_settings")
+    .update({ pin_reset_token_hash: passHash, pin_reset_expires_at: expiresAt.toISOString() })
+    .eq("user_id", userId);
+  if (error) throw new Error(`Saving the PIN reset pass failed: ${error.message}`);
+}
+
+/** The Forgot-PIN pass fingerprint, its expiry, and the current PIN hash (to refuse the same PIN). */
+export async function readPinResetPass(
+  userId: string,
+): Promise<{ passHash: string | null; expiresAt: Date | null; currentPinHash: string | null }> {
+  const { data, error } = await serverClient()
+    .from("security_settings")
+    .select("pin_reset_token_hash, pin_reset_expires_at, pin_hash")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`Reading the PIN reset pass failed: ${error.message}`);
+  if (!data) throw new Error("security_settings row missing.");
+  return {
+    passHash: data.pin_reset_token_hash,
+    expiresAt: data.pin_reset_expires_at ? new Date(data.pin_reset_expires_at) : null,
+    currentPinHash: data.pin_hash,
+  };
+}
+
+/* ── GET /api/me ──────────────────────────────────────────────────────── */
+
+export type OwnAccount = {
+  email: string | null;
+  step: AccountStep;
+  twoFactorMethod: "sms" | "authenticator-app" | "biometric" | null;
+  pinEnteredAt: Date | null;
+};
+
+/**
+ * The logged-in person's own account, read AS THE USER: row-level security
+ * returns only their rows, and the PIN hash can't be selected at all.
+ * Only the columns listed here are read; nothing secret.
+ */
+export async function readOwnAccount(asUser: SupabaseClient, userId: string, email: string | null): Promise<OwnAccount> {
+  const [profile, security] = await Promise.all([
+    asUser.from("profiles").select("account_step").eq("user_id", userId).maybeSingle(),
+    asUser.from("security_settings").select("two_factor_method, pin_verified_at").eq("user_id", userId).maybeSingle(),
+  ]);
+  if (profile.error) throw new Error(`Reading the profile failed: ${profile.error.message}`);
+  if (security.error) throw new Error(`Reading security settings failed: ${security.error.message}`);
+  if (!profile.data || !isAccountStep(profile.data.account_step) || !security.data) {
+    throw new Error("Profile or security row missing.");
+  }
+  return {
+    email,
+    step: profile.data.account_step,
+    twoFactorMethod: security.data.two_factor_method,
+    pinEnteredAt: security.data.pin_verified_at ? new Date(security.data.pin_verified_at) : null,
+  };
 }

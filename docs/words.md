@@ -37,6 +37,7 @@
 | **Fingerprint (of an email)** | A short scrambled version (SHA-256) of an email address, used to count tries without storing the address itself |
 | **Frontend** | The part of the app on the phone: screens and buttons |
 | **Hash** | A one-way scramble of a password. The server can check a password against it but can't turn it back |
+| **HMAC** | A seal made from a message and a secret key. Anyone can read the message, but only someone with the key can make a seal that matches, so a changed or forged message is caught |
 | **HSTS** | A header telling browsers to use only HTTPS for our site |
 | **HTTPS** | The encrypted version of web traffic. Nobody between the phone and the server can read it |
 | **httpOnly cookie** | A cookie that JavaScript on the page can't read, so a bad script can't steal it |
@@ -66,6 +67,7 @@
 | **PWA** | Progressive web app: a website that installs on a phone like an app |
 | **Rate limit** | A cap on tries in a time, e.g. 5 log-ins a minute |
 | **Reconciliation** | Comparing our records with the bank's or provider's every day to catch any difference |
+| **Remembered device** | A browser where two-step was passed with "Remember this device" ticked: it skips the code for 30 days, thanks to a sealed cookie |
 | **RLS (row-level security)** | Rules inside Postgres that decide which rows each user can see or change |
 | **Route group** | A Next.js folder in brackets, like `(auth)`, that groups pages without appearing in the URL |
 | **Repository (code)** | The one file in a module that reads and writes its database tables. (Not the same as a GitHub repository) |

@@ -109,7 +109,7 @@ export type SecureRouteDependencies = {
    * session has proved, `next` is what the user could reach. A user with two-step
    * on who only typed the password has current "aal1", next "aal2".
    */
-  assuranceLevel: () => Promise<{ current: AssuranceLevel; next: AssuranceLevel }>;
+  assuranceLevel: (userId: string) => Promise<{ current: AssuranceLevel; next: AssuranceLevel }>;
   /** When this user last entered the right PIN, or null if never (or after a reset). */
   pinVerifiedAt: (userId: string) => Promise<Date | null>;
   /** The time now, in ms. Tests pass a fixed clock. */
@@ -146,7 +146,7 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
         }
 
         if (checksTwoStep) {
-          const level = await dependencies.assuranceLevel();
+          const level = await dependencies.assuranceLevel(user!.id);
           // Two-step turned on but not done in this session → no. Unknown level → no (fail closed).
           if (level.current === null || (level.next === "aal2" && level.current !== "aal2")) {
             throw new ExpectedProblem(HTTP_STATUS.unauthorized, COMMON_MESSAGES.twoStepNeeded);

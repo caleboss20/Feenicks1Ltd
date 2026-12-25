@@ -15,15 +15,24 @@ export type ApiResult<Data extends object = object> = ({ ok: true } & Data) | Ap
 
 const SOMETHING_WENT_WRONG: ApiFailure = { ok: false, message: "Something went wrong. Please try again in a moment." };
 
+/** GETs one of our routes, e.g. getFromApi("/api/me"). Never cached (the server says no-store too). */
+export function getFromApi<Data extends object = object>(path: string): Promise<ApiResult<Data>> {
+  return callApi<Data>(path, { method: "GET", credentials: "same-origin", cache: "no-store" });
+}
+
 /** POSTs JSON to one of our routes, e.g. postToApi("/api/auth/login", { email, password, remember }). */
 export async function postToApi<Data extends object = object>(path: string, body?: unknown): Promise<ApiResult<Data>> {
+  return callApi<Data>(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function callApi<Data extends object>(path: string, init: RequestInit): Promise<ApiResult<Data>> {
   try {
-    const response = await fetch(path, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    const response = await fetch(path, init);
     const answer: unknown = await response.json();
     if (answer && typeof answer === "object" && "ok" in answer) {
       if (answer.ok === true) return answer as ApiResult<Data>;

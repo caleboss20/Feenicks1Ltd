@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
+import { IS_DEMO_MODE } from "@/config/demoMode";
 import {
   findAccount,
   getSessionEmail,
@@ -11,6 +12,7 @@ import type { InvestorSegment } from "@/features/investor-profile/investorSegmen
 import type { RiskLevel } from "@/features/investor-profile/riskProfileQuestions";
 import { isPackageId, type PackageId } from "@/features/packages/investmentPackages";
 import type { AccountStep } from "./accountProgress";
+import { readLiveAccount, readLiveAccountOnServer, subscribeToLiveAccount } from "./liveAccount";
 
 /**
  * The logged-in user, for screens that need to know who's there
@@ -20,8 +22,9 @@ import type { AccountStep } from "./accountProgress";
  *   status "signed-out"  → nobody logged in → send them to Log in
  *   status "signed-in"   → `account` is available
  *
- * TODO(api): in production read this from GET /api/me (the session lives in
- * an httpOnly cookie). Today it comes from the demo store (src/demo).
+ * Demo mode: read from the demo store in this browser (src/demo).
+ * Demo mode off: read from our server, GET /api/me (liveAccount.ts); the
+ * session itself stays in an httpOnly cookie the page can't read.
  */
 
 export type CurrentAccount = {
@@ -100,7 +103,18 @@ function readSnapshot() {
   ].join("|");
 }
 
-export function useCurrentAccount(): CurrentAccountState {
+/** The live version: the server's answer, kept by liveAccount.ts. */
+function useLiveAccount(): CurrentAccountState {
+  return useSyncExternalStore(subscribeToLiveAccount, readLiveAccount, readLiveAccountOnServer);
+}
+
+/**
+ * Who is logged in. Chosen once, when the app is built: demo mode can't
+ * change while it runs, so the screens always call the same hook.
+ */
+export const useCurrentAccount: () => CurrentAccountState = IS_DEMO_MODE ? useDemoAccount : useLiveAccount;
+
+function useDemoAccount(): CurrentAccountState {
   // null on the server and during hydration (no browser storage there).
   const snapshot = useSyncExternalStore(subscribeToSession, readSnapshot, () => null);
 

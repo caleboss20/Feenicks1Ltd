@@ -9,6 +9,14 @@ import { writeAudit } from "@/server/platform/audit/auditLog";
 import { COMMON_MESSAGES, ExpectedProblem, HTTP_STATUS } from "@/server/platform/http/apiAnswer";
 import type { RateLimitRule } from "@/server/platform/http/secureRoute";
 import { takeRateLimitToken } from "@/server/platform/security/rateLimit";
+import { readServerConfig } from "@/server/platform/config/serverConfig";
+import { isRememberedDevice } from "@/server/platform/http/secureRouteLive";
+import { sha256Hex } from "@/server/platform/security/secretCompare";
+import {
+  createTrustedDeviceNote,
+  TRUSTED_DEVICE_COOKIE,
+  trustedDeviceCookieOptions,
+} from "@/server/platform/security/trustedDevice";
 import * as repository from "./identity.repository";
 import { hashPin, pinMatches } from "./identity.pinHash";
 import {
@@ -17,6 +25,7 @@ import {
   mayCompleteSetupAt,
   mayCreatePinAt,
   PASSWORD_RESET_PASS_SECONDS,
+  PIN_RESET_PASS_SECONDS,
   PIN_MAX_WRONG_TRIES,
   pinProblem,
   sameSecret,
@@ -62,6 +71,9 @@ export const IDENTITY_MESSAGES = {
   smsNotYet: "Text-message codes aren't available yet. Please use email.",
   resetExpired: "This reset link has expired. Please ask for a new code.",
   twoStepAlreadyOn: "Two-step verification is already on.",
+  wrongPinResetCode: "That code isn't right. Check your email and try again.",
+  pinResetExpired: "This reset has expired. Please ask for a new code.",
+  samePinAsBefore: "That's your current PIN. Choose a different one.",
 } as const;
 
 /** Extra rate limits per email address or phone number, on top of secureRoute's per-IP ones. */
@@ -202,8 +214,17 @@ export async function logIn(
   }
 
   const userId = data.user.id;
+  // A new log-in always asks for the PIN again before the app opens.
+  await repository.clearPinEntered(userId);
+
   const { data: level } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (level?.nextLevel === "aal2" && level.currentLevel !== "aal2") {
+  const needsTwoStep = level?.nextLevel === "aal2" && level.currentLevel !== "aal2";
+  if (needsTwoStep && (await isRememberedDevice(userId))) {
+    // "Remember this device" was ticked here within 30 days (trustedDevice.ts).
+    await writeAudit({ action: "auth.log-in-remembered-device", actor: { type: "user", id: userId }, requestId: facts.requestId });
+    return { status: "signed-in", email: data.user.email ?? input.email, nextStep: await repository.readAccountStep(supabase, userId) };
+  }
+  if (needsTwoStep) {
     // Password right, two-step on: the session stays at AAL1, which money routes refuse.
     await writeAudit({ action: "auth.log-in-password-ok", actor: { type: "user", id: userId }, requestId: facts.requestId });
     return {
@@ -224,8 +245,16 @@ export async function logIn(
   return { status: "signed-in", email: data.user.email ?? input.email, nextStep };
 }
 
-/** Checks the authenticator-app code for a log-in. Right → the session becomes AAL2. */
-export async function verifyLogInCode(userId: string, code: string, facts: RequestFacts): Promise<AccountStep> {
+/**
+ * Checks the authenticator-app code for a log-in. Right → the session becomes
+ * AAL2, and with "Remember this device" this browser skips the code for 30 days.
+ */
+export async function verifyLogInCode(
+  userId: string,
+  code: string,
+  rememberDevice: boolean,
+  facts: RequestFacts,
+): Promise<AccountStep> {
   const supabase = await repository.userClient();
   const factor = await verifiedAuthenticator(supabase);
   if (!factor) throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.wrongAppCode);
@@ -236,6 +265,13 @@ export async function verifyLogInCode(userId: string, code: string, facts: Reque
     throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.wrongAppCode);
   }
   await writeAudit({ action: "auth.two-step-passed", actor: { type: "user", id: userId }, requestId: facts.requestId });
+
+  // Only with a strong server secret; without it nothing is remembered (fail closed).
+  const secret = readServerConfig().trustedDeviceSecret;
+  if (rememberDevice && secret) {
+    (await cookies()).set(TRUSTED_DEVICE_COOKIE, createTrustedDeviceNote(userId, secret), trustedDeviceCookieOptions(facts.isHttps));
+    await writeAudit({ action: "auth.device-remembered", actor: { type: "user", id: userId }, requestId: facts.requestId });
+  }
   return repository.readAccountStep(supabase, userId);
 }
 
@@ -249,6 +285,7 @@ async function verifiedAuthenticator(supabase: SupabaseClient) {
 export async function logOut(facts: RequestFacts): Promise<void> {
   const supabase = await repository.userClient();
   const { data } = await supabase.auth.getUser();
+  if (data.user) await repository.clearPinEntered(data.user.id);
   await supabase.auth.signOut({ scope: "local" });
   (await cookies()).delete(SESSION_ONLY_COOKIE);
   if (data.user) {
@@ -331,6 +368,8 @@ export async function completePasswordReset(input: { resetToken: string; newPass
   if (error) throw new Error(`Saving the new password failed: ${error.message}`);
 
   await server.auth.admin.signOut(accessToken, "global");
+  // Someone may know the old password: remembered devices must pass two-step again.
+  await repository.forgetRememberedDevices(owner.user.id);
   cookieStore.delete({ name: RESET_PASS_COOKIE, path: RESET_PASS_PATH });
   await writeAudit({ action: "auth.password-reset", actor: { type: "user", id: owner.user.id }, requestId: facts.requestId });
 }
@@ -448,4 +487,124 @@ export async function completeAccountSetup(userId: string, facts: RequestFacts) 
   if (!mayCompleteSetupAt(await step)) throw new ExpectedProblem(HTTP_STATUS.forbidden, IDENTITY_MESSAGES.earlierStepsFirst);
   await repository.advanceAccountStep(userId, "complete");
   await writeAudit({ action: "account.setup-complete", actor: { type: "user", id: userId }, requestId: facts.requestId });
+}
+
+/* ── Who is logged in (GET /api/me), lock, forget devices ─────────────── */
+
+/** The logged-in person's own account, for the screens. Nothing secret is read. */
+export async function readMyAccount(user: { id: string; email: string | null }) {
+  const account = await repository.readOwnAccount(await repository.userClient(), user.id, user.email);
+  return {
+    email: account.email,
+    step: account.step,
+    twoFactorMethod: account.twoFactorMethod,
+    // The app is "unlocked" while the PIN entry stands; locking clears it (lockApp).
+    pinEnteredAt: account.pinEnteredAt ? account.pinEnteredAt.getTime() : null,
+  };
+}
+
+/** Auto-lock: the PIN must be entered again, and money actions stop until it is. */
+export async function lockApp(userId: string, facts: RequestFacts) {
+  await repository.clearPinEntered(userId);
+  await writeAudit({ action: "security.app-locked", actor: { type: "user", id: userId }, requestId: facts.requestId });
+}
+
+/**
+ * "Sign out of other devices": ends every other session in Supabase and
+ * forgets every remembered device, this one included (it must pass two-step again).
+ */
+export async function forgetOtherDevices(userId: string, facts: RequestFacts) {
+  const supabase = await repository.userClient();
+  const { error } = await supabase.auth.signOut({ scope: "others" });
+  if (error) throw new Error(`Signing out other devices failed: ${error.message}`);
+  await repository.forgetRememberedDevices(userId);
+  (await cookies()).delete({ name: TRUSTED_DEVICE_COOKIE, path: "/api" });
+  await writeAudit({ action: "security.devices-forgotten", actor: { type: "user", id: userId }, requestId: facts.requestId });
+}
+
+/* ── Forgot PIN, by email code (decision of 25 Dec 2026) ──────────────── */
+
+/**
+ * Forgot PIN while there is no SMS provider: the code goes to the account's
+ * own email (never an address from the phone), through Supabase Auth.
+ *
+ *   1. request  Supabase emails a 6-digit code to the logged-in user's email
+ *   2. verify   the code must belong to THIS user; then a one-time pass (10 min)
+ *   3. reset    pass + new PIN → saved, tries back to 0, unlocked
+ */
+export async function requestPinResetCode(user: { id: string; email: string | null }, facts: RequestFacts) {
+  if (!user.email) throw new ExpectedProblem(HTTP_STATUS.badRequest, COMMON_MESSAGES.notAvailable);
+  // shouldCreateUser false: this can never make a new account.
+  const { error } = await repository.cookielessClient().auth.signInWithOtp({
+    email: user.email,
+    options: { shouldCreateUser: false },
+  });
+  if (isSupabaseRateLimit(error)) throw new ExpectedProblem(HTTP_STATUS.tooManyRequests, COMMON_MESSAGES.tooManyTries);
+  if (error) throw new Error(`Sending the PIN reset code failed: ${error.message}`);
+  await writeAudit({ action: "security.pin-reset-requested", actor: { type: "user", id: user.id }, requestId: facts.requestId });
+}
+
+export async function verifyPinResetCode(user: { id: string; email: string | null }, code: string, facts: RequestFacts) {
+  if (!user.email) throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.wrongPinResetCode);
+  const { data, error } = await repository.cookielessClient().auth.verifyOtp({ email: user.email, token: code, type: "email" });
+
+  // The code proves the email; it must also be the logged-in person's own account (OWASP A01).
+  const isThisUser = !error && data.user?.id === user.id;
+  // The check made a second Supabase session; it isn't needed, so it is ended straight away.
+  if (data?.session) await repository.serverClient().auth.admin.signOut(data.session.access_token, "local");
+  if (!isThisUser) {
+    await writeAudit({ action: "security.pin-reset-code-failed", actor: { type: "user", id: user.id }, requestId: facts.requestId });
+    throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.wrongPinResetCode);
+  }
+
+  const pass = randomBytes(32).toString("base64url");
+  await repository.savePinResetPass(user.id, sha256Hex(pass), new Date(Date.now() + PIN_RESET_PASS_SECONDS * 1000));
+  await writeAudit({ action: "security.pin-reset-code-ok", actor: { type: "user", id: user.id }, requestId: facts.requestId });
+  return pass;
+}
+
+/** What the last Forgot-PIN step needs from outside, passed in so tests can use fakes. */
+export type PinResetConnections = {
+  readPinResetPass: typeof repository.readPinResetPass;
+  saveNewPin: typeof repository.saveNewPin;
+  audit: typeof writeAudit;
+  hashPin: typeof hashPin;
+  pinMatches: typeof pinMatches;
+  now: () => number;
+};
+
+const livePinResetConnections: PinResetConnections = {
+  readPinResetPass: repository.readPinResetPass,
+  saveNewPin: repository.saveNewPin,
+  audit: writeAudit,
+  hashPin,
+  pinMatches,
+  now: Date.now,
+};
+
+/** Saves the new PIN with the one-time pass: tries back to 0, unlocked, pass used up. */
+export async function resetPinWithPass(
+  userId: string,
+  pass: string,
+  newPin: string,
+  facts: RequestFacts,
+  use: PinResetConnections = livePinResetConnections,
+) {
+  const stored = await use.readPinResetPass(userId);
+  const isValid =
+    stored.passHash !== null &&
+    stored.expiresAt !== null &&
+    stored.expiresAt.getTime() > use.now() &&
+    sameSecret(stored.passHash, sha256Hex(pass));
+  if (!isValid) throw new ExpectedProblem(HTTP_STATUS.unauthorized, IDENTITY_MESSAGES.pinResetExpired);
+
+  const problem = pinProblem(newPin);
+  if (problem) throw new ExpectedProblem(HTTP_STATUS.badRequest, problem);
+  if (stored.currentPinHash && (await use.pinMatches(stored.currentPinHash, newPin))) {
+    throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.samePinAsBefore);
+  }
+
+  // saveNewPin also unlocks, puts the tries back to 0 and removes the pass.
+  await use.saveNewPin(userId, await use.hashPin(newPin));
+  await use.audit({ action: "security.pin-reset", actor: { type: "user", id: userId }, requestId: facts.requestId });
 }

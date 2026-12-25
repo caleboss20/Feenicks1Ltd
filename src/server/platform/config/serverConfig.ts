@@ -33,6 +33,7 @@ export type ServerEnvironmentVariables = {
   NEXT_PUBLIC_SUPABASE_URL?: string;
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?: string;
   SUPABASE_SECRET_KEY?: string;
+  TRUSTED_DEVICE_SECRET?: string;
 };
 
 export type ServerConfig = {
@@ -43,6 +44,11 @@ export type ServerConfig = {
   supabase: { url: string; publishableKey: string } | null;
   /** Null until the secret key is set. Server-only: it skips row-level security. */
   supabaseSecretKey: string | null;
+  /**
+   * Signs the "remember this device" cookie (two-step login). Server-only.
+   * Null while not set or too short: then no device is remembered (fail closed).
+   */
+  trustedDeviceSecret: string | null;
   /** Unsafe settings found, in plain words. The server refuses to start in production if any exist. */
   problems: string[];
 };
@@ -50,6 +56,13 @@ export type ServerConfig = {
 /** The publishable key's prefix (Supabase's newer key format). A secret key here would be a leak. */
 const PUBLISHABLE_KEY_PREFIX = "sb_publishable_";
 const SECRET_KEY_PREFIX = "sb_secret_";
+
+/**
+ * The trusted-device secret must be long and random: at least 32 characters
+ * (e.g. `openssl rand -base64 48`). A short one could be guessed, and then
+ * anyone could forge a "remembered device" and skip two-step (OWASP A04).
+ */
+export const TRUSTED_DEVICE_SECRET_MIN_LENGTH = 32;
 
 /** Reads and checks the settings. Pure, so it can be tested with any set of variables. */
 export function parseServerConfig(variables: ServerEnvironmentVariables): ServerConfig {
@@ -62,6 +75,8 @@ export function parseServerConfig(variables: ServerEnvironmentVariables): Server
   const url = variables.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
   const publishableKey = variables.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || "";
   const secretKey = variables.SUPABASE_SECRET_KEY?.trim() || "";
+  const deviceSecret = variables.TRUSTED_DEVICE_SECRET?.trim() || "";
+  const deviceSecretIsStrong = deviceSecret.length >= TRUSTED_DEVICE_SECRET_MIN_LENGTH;
 
   if (url && !isHttpsUrl(url)) {
     problems.push("NEXT_PUBLIC_SUPABASE_URL must be an https:// address.");
@@ -78,6 +93,12 @@ export function parseServerConfig(variables: ServerEnvironmentVariables): Server
     problems.push("SUPABASE_SECRET_KEY should start with sb_secret_.");
   }
 
+  if (deviceSecret && !deviceSecretIsStrong) {
+    problems.push(
+      `TRUSTED_DEVICE_SECRET must be at least ${TRUSTED_DEVICE_SECRET_MIN_LENGTH} random characters. Until then no device is remembered.`,
+    );
+  }
+
   if (appEnvironment === "production") {
     if (isDemoMode) {
       problems.push(
@@ -86,6 +107,7 @@ export function parseServerConfig(variables: ServerEnvironmentVariables): Server
     }
     if (!url || !publishableKey) problems.push("Production needs NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
     if (!secretKey) problems.push("Production needs SUPABASE_SECRET_KEY.");
+    if (!deviceSecret) problems.push("Production needs TRUSTED_DEVICE_SECRET.");
   }
 
   return {
@@ -93,6 +115,7 @@ export function parseServerConfig(variables: ServerEnvironmentVariables): Server
     isDemoMode,
     supabase: url && publishableKey && isHttpsUrl(url) ? { url, publishableKey } : null,
     supabaseSecretKey: secretKey || null,
+    trustedDeviceSecret: deviceSecretIsStrong ? deviceSecret : null,
     problems,
   };
 }
@@ -122,6 +145,7 @@ export function readServerConfig(): ServerConfig {
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
     SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+    TRUSTED_DEVICE_SECRET: process.env.TRUSTED_DEVICE_SECRET,
   });
 }
 

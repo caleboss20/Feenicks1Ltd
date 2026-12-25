@@ -25,6 +25,10 @@ route like `/api/ops/withdrawals/approve` himself.
   user's own rows, whatever the code asks (part 2, 2.6). On so far for
   `audit_log`, `rate_limit_counters`, `profiles` and `security_settings`.
   Users have no write rights on any of them: changes go through the server.
+- ✅ `GET /api/me` answers only about the logged-in person, from their own
+  rows (RLS), with only non-secret columns, never cached.
+- ✅ Forgot PIN: the email code must belong to the logged-in person's own
+  account; a code for anyone else is refused.
 - ✅ Every route checks the user on the server (`secureRoute`); the phone's
   guards are never trusted. **Two-step is on by default** for every logged-in
   route: a route that forgets to ask still gets the check. Only the route
@@ -32,8 +36,10 @@ route like `/api/ops/withdrawals/approve` himself.
 - 🔜 Staff routes check the staff role, and money needs maker-checker (two
   different people).
 - 🔜 IDs in URLs are random (`WD48291736`), but we never rely on that alone.
-- 🔜 Tests that try to read another user's data and must fail: written,
-  not run yet (needs Docker Desktop):
+- 🔜 Tests that try to read another user's data and must fail. Two ways,
+  neither run yet: `npm run check:rls` (no Docker: two throwaway users log in
+  with the public key and try 16 forbidden things; needs `SUPABASE_SECRET_KEY`
+  in `.env.local`), and the pgTAP test, which needs Docker:
   `supabase/tests/identity_rls.test.sql` (Kofi can't read Ama's rows, can't
   read any PIN hash, can't change his own step or PIN tries). Run with
   `npx supabase test db --remote`.
@@ -84,6 +90,11 @@ weak random codes that can be guessed.
   stolen session could try all 10,000 PINs offline and skip the 5-try lock.
 - ✅ Authenticator secrets are kept by Supabase Auth (MFA), never in our
   tables; the secret is shown once, on the QR screen.
+- ✅ "Remember this device" cookies are sealed with HMAC-SHA256 and a
+  server-only secret of at least 32 characters, checked in constant time. A
+  missing or short secret means no device is remembered (fail closed).
+- ✅ The Forgot-PIN pass is kept only as a SHA-256 fingerprint, for 10
+  minutes, and can be used once.
 - 🔜 Supabase encrypts the database and backups at rest.
 
 ## A05 Injection
@@ -136,7 +147,15 @@ password reset that lets anyone in.
   be used to skip two-step. After the new password is saved, the account is
   **logged out on every device**.
 - ✅ httpOnly, Secure, SameSite cookies; "Remember me" off → the cookie ends
-  with the browser (`sessionCookies.ts`).
+  with the browser (`sessionCookies.ts`). ✅ "Sign out everywhere": "Sign
+  out of other devices" ends the other sessions in Supabase.
+- ✅ A remembered device (30 days) skips the two-step code only on that
+  browser, only for that user; signing out other devices or resetting the
+  password forgets all of them. A new log-in and auto-lock both ask for the
+  PIN again on the server, not only on the phone.
+- ✅ Forgot PIN works with demo mode off (email code, rate-limited: 3 codes an
+  hour, 5 checks in 15 minutes) and never skips the 5-try lock: only a right
+  code unlocks.
 - ✅ Two-step (AAL2) checked on the server for every logged-in route when
   2FA is on; the PIN in the last 5 minutes (`recentPin`) for adding a way in
   (authenticator setup) and, from step 4, for money.

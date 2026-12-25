@@ -16,7 +16,7 @@ const KOFI: AuthenticatedUser = { id: "11111111-1111-1111-1111-111111111111", em
 function fakes(overrides: Partial<SecureRouteDependencies> = {}): SecureRouteDependencies {
   return {
     currentUser: async () => KOFI,
-    assuranceLevel: async () => ({ current: "aal1", next: "aal1" }),
+    assuranceLevel: async () => ({ current: "aal1" as const, next: "aal1" as const }),
     pinVerifiedAt: async () => null,
     takeRateLimitToken: async () => true,
     logUnexpectedError: vi.fn(),

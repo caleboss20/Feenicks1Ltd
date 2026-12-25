@@ -8,7 +8,8 @@
 **Status:** build step 1 (foundations) is **done** and its migration is
 applied online. Build step 2 (accounts, the `identity` module) is **built**:
 sign-up, email code, log-in, two-step with an authenticator app, log-out,
-password reset, the PIN and the account's step (2.3, 2.19). Everything else
+password reset, the PIN, Forgot PIN, remembered devices, `GET /api/me` and
+the account's step (2.3, 2.19). Everything else
 is planned. Each section
 is marked as it gets built (see [build-log.md](build-log.md)).
 
@@ -110,10 +111,22 @@ with its own rate limit, and writes an audit line.
 | Enter PIN | `POST /api/security/pin/verify` | Right → "PIN entered now". Wrong 5 times in a row → locked |
 | Authenticator | `POST /api/security/two-factor/authenticator/start`, `/confirm` | Supabase makes the secret (QR code); a right code turns two-step on; step → `complete`. Needs the PIN in the last 5 minutes |
 | Finish setup | `POST /api/account/setup-complete` | Two-step skipped: step → `complete` |
+| Who is logged in | `GET /api/me` | The person's own email, step, two-step method and PIN state. Nothing secret. The screens' `useCurrentAccount` uses it when demo mode is off |
+| Auto-lock | `POST /api/security/lock` | The PIN must be entered again; money actions stop until it is |
+| Forgot PIN | `POST /api/security/pin/reset/request`, `/verify`, `POST /api/security/pin/reset` | Email code to the account's own address → a 10-minute one-time pass → new PIN, unlocked, tries back to 0 |
+| Sign out of other devices | `POST /api/security/devices/forget` | Ends the other sessions in Supabase and forgets every remembered device |
 
-SMS codes (two-step by text, reset by text, Forgot PIN) wait for an SMS
-provider; with demo mode off they say "not available yet"
-([4-decisions.md](4-decisions.md)).
+SMS codes (two-step by text, reset by text) wait for an SMS provider; with
+demo mode off they say "not available yet". Forgot PIN uses an email code
+instead ([4-decisions.md](4-decisions.md)).
+
+**Remember this device:** after a right two-step code with the box ticked,
+the browser gets a sealed note (an HMAC-signed, httpOnly cookie, 30 days)
+saying "this browser belongs to user 123". While it is good, log-in on that
+browser skips the code, and `secureRoute` treats it as two-step done. It
+stops working after 30 days, when the user signs out their other devices,
+after a password reset, or if `TRUSTED_DEVICE_SECRET` is missing or changed
+(`src/server/platform/security/trustedDevice.ts`).
 
 **Remember me:** not ticked → a small marker cookie tells the server and
 the proxy to write the login cookie without an expiry date, so it ends when
@@ -543,8 +556,9 @@ it grows with teams are in [part 5](5-code-organisation.md).
 |---|---|---|
 | Sign In / Providers → Email | **Confirm email: on** | No account without a working email |
 | Sign In / Providers → Email | **Email OTP expiration: 600 seconds**, **OTP length: 6** | Codes last 10 minutes, as the screens say |
-| Emails → Templates: "Confirm signup" and "Reset password" | Show **`{{ .Token }}`** (the code) instead of the link | The screens ask for a code, not a link |
+| Emails → Templates: "Confirm signup", "Reset password" and "Magic Link" | Show **`{{ .Token }}`** (the code) instead of the link | The screens ask for a code, not a link. "Magic Link" carries the Forgot-PIN code |
 | Emails → SMTP | **Our own email sender** before launch | Supabase's built-in sender is for testing: only a few emails an hour |
 | Multi-Factor | **TOTP (authenticator app): on** | Two-step login |
 | Attack protection | **Leaked password protection: on** (paid plans) | Refuses passwords known from data leaks |
 | Project Settings → API keys | Add **`SUPABASE_SECRET_KEY`** to `.env.local` and Vercel | Rate limits, the audit log and PIN storage need it. Without it, every identity route answers "not available yet" (fail closed) |
+| (not Supabase) `.env.local` and Vercel | Add **`TRUSTED_DEVICE_SECRET`**: at least 32 random characters | Seals "remember this device". Without it no device is remembered; production refuses to start without it |

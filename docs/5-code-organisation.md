@@ -215,7 +215,7 @@ import "server-only";
 
 | File | What it does |
 |---|---|
-| `src/server/modules/identity/identity.routes.ts` | 14 routes, each a `secureRoute` with its own rate limit |
+| `src/server/modules/identity/identity.routes.ts` | 20 routes, each a `secureRoute` with its own rate limit |
 | `src/server/modules/identity/identity.schema.ts` | Valid input; reuses `authValidation.ts` so the password rules match the screens |
 | `src/server/modules/identity/identity.service.ts` | Sign-up, codes, log-in, two-step, log-out, password reset, PIN, finish setup |
 | `src/server/modules/identity/identity.rules.ts` | Pure rules; reuses `pinValidation.ts` and `accountProgress.ts` |
@@ -226,17 +226,22 @@ import "server-only";
 | `src/server/db/sessionCookies.ts` | "Remember me": the login cookie ends with the browser when it isn't ticked |
 | `src/lib/apiClient.ts` | How the `…Service.ts` files call our API when demo mode is off |
 | `supabase/migrations/20261223000002_identity.sql` | `profiles`, `security_settings` and their functions |
-| `supabase/tests/identity_rls.test.sql` | The privacy test: Kofi can't read Ama's rows |
+| `supabase/tests/identity_rls.test.sql` | The privacy test: Kofi can't read Ama's rows (needs Docker) |
+| `scripts/check-rls.mjs` (`npm run check:rls`) | The same promise checked from outside, without Docker |
+| `src/server/platform/security/trustedDevice.ts` | "Remember this device": seals and reads the 30-day cookie |
+| `src/server/platform/security/secretCompare.ts` | Constant-time comparison and SHA-256 fingerprints |
+| `src/features/auth/liveAccount.ts` | Who is logged in, from `GET /api/me`, when demo mode is off |
+| `supabase/migrations/20261225000003_devices_and_pin_reset.sql` | "Forget devices" time and the Forgot-PIN pass (server-only columns) |
 
 **How the screens connect:** each `…Service.ts` function keeps its demo
 branch exactly as it was. Below it, the live branch calls the API through
 `postToApi`, and the answer has the shape the screen already expects.
 Demo mode on → nothing changes. Demo mode off → the real server.
 
-**Still in demo only:** `useCurrentAccount` (who is logged in, read by the
-screens) reads the demo store. Until it reads the server (a `GET /api/me`
-route, with the profile in a later step), a live log-in can't open the
-logged-in screens yet.
+**Who is logged in:** `useCurrentAccount` reads the demo store in demo mode,
+and `GET /api/me` (through `liveAccount.ts`) when demo mode is off. The
+server doesn't keep name, phone, picture or investor profile yet, so those
+come back empty until KYC and the profile are built (step 3 and later).
 
 Each step updates these docs and the [build log](build-log.md), and is
 pushed to GitHub.

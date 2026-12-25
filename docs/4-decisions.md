@@ -22,6 +22,13 @@
 | 23 Dec 2026 | **Default until decided (question 4): email stays the main login** | It is what the screens already do |
 | 23 Dec 2026 | **Default until decided (question 5): email codes come from Supabase Auth's own mailer** | Works today with no extra account. Before launch it needs our own email sender (custom SMTP), because the built-in one sends only a few emails an hour |
 | 23 Dec 2026 | **Default until decided (question 5): everything SMS stays as in demo** (two-step by text, reset by text, Forgot PIN) until an SMS provider is chosen. With demo mode off these say "not available yet" | A code that is never checked is worse than no code |
+| 25 Dec 2026 | **Email codes have 6 boxes with demo mode off** (was question 13). Demo keeps 4 | Supabase's codes can't be shorter than 6; 6 is also a little stronger |
+| 25 Dec 2026 | **"Remember this device" for two-step, our own way** (was question 14): a sealed (HMAC-signed), httpOnly, Secure, SameSite=Strict cookie for 30 days, tied to the user, signed with the server-only `TRUSTED_DEVICE_SECRET`. "Sign out of other devices" and a password reset forget every remembered device | Supabase has no such feature; the screen already offers it |
+| 25 Dec 2026 | **Forgot PIN by email code** while there is no SMS provider (was question 15). The code goes to the account's own email, through Supabase Auth; it unlocks the PIN and puts the tries back to 0 | Without it a locked PIN couldn't be reset at all |
+| 25 Dec 2026 | **Every build step works through the OWASP Top 10 (2025)**: risks named before coding, guards built as we go, the checklist ticked before committing, and the build log says which risks were handled | The founder's standing rule |
+
+Questions 13 to 15 were decided by the founder on 25 Dec 2026 ("do the other
+build"). **Any of them can still be changed**: say so, and the code follows.
 
 ## Open: needed before or during the build
 
@@ -33,9 +40,6 @@
 | 4 | **Email or phone** as the main login? (Today: email) | Founder + CEO | Accounts (step 2) |
 | 5 | Real SMS and email from the start, or the demo "any code" until near launch? Which SMS provider (Hubtel, Arkesel)? | Founder | Accounts |
 | 7 | Do the six staff roles (part 2, 2.6) fit how the company works? | CEO | Staff console |
-| 13 | **Email codes: 4 boxes or 6?** The design has 4 boxes. Supabase's codes are 6 to 10 digits and can't be 4. Today: 4 in demo, 6 with demo mode off. Keep 6 (simplest, a little stronger), or keep 4 with our own code system and an email provider? | Founder | Going live |
-| 14 | **"Remember this device" for two-step.** Supabase has no such feature, so with demo mode off the code is asked at every log-in. Build our own signed device cookie, or keep asking each time? | Founder | Going live |
-| 15 | **Forgot PIN without SMS.** Until there is an SMS provider, a locked PIN can't be reset with demo mode off. Send the reset code by email instead? | Founder | Going live |
 
 ## Open: needed before real money
 

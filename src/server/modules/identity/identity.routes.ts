@@ -37,6 +37,11 @@ const LIMITS = {
   pin: { max: 5, perSeconds: 15 * MINUTE, by: "user" },
   authenticatorStart: { max: 5, perSeconds: HOUR, by: "user" },
   setupComplete: { max: 10, perSeconds: MINUTE, by: "user" },
+  me: { max: 120, perSeconds: MINUTE, by: "user" },
+  lock: { max: 30, perSeconds: MINUTE, by: "user" },
+  forgetDevices: { max: 5, perSeconds: 15 * MINUTE, by: "user" },
+  pinResetRequest: { max: 3, perSeconds: HOUR, by: "user" },
+  pinResetCheck: { max: 5, perSeconds: 15 * MINUTE, by: "user" },
 } as const satisfies Record<string, RateLimitRule>;
 
 /** The facts the service needs about this request. */
@@ -98,7 +103,12 @@ export const verifyLogInCodeRoute = secureRoute({
   input: schema.twoStepCodeInput,
   rateLimit: LIMITS.twoStepCode,
   handle: async ({ input, user, request, requestId }) => {
-    const nextStep = await service.verifyLogInCode(user!.id, input.code, factsOf(request, requestId));
+    const nextStep = await service.verifyLogInCode(
+      user!.id,
+      input.code,
+      input.rememberDevice ?? false,
+      factsOf(request, requestId),
+    );
     return answerSuccess({ nextStep });
   },
 });
@@ -204,6 +214,71 @@ export const completeSetupRoute = secureRoute({
   rateLimit: LIMITS.setupComplete,
   handle: async ({ user, request, requestId }) => {
     await service.completeAccountSetup(user!.id, factsOf(request, requestId));
+    return answerSuccess({});
+  },
+});
+
+/** GET /api/me: the logged-in person's own account (step, two-step method, PIN state). Nothing secret. */
+export const meRoute = secureRoute({
+  name: "account.me",
+  auth: "required",
+  rateLimit: LIMITS.me,
+  handle: async ({ user }) => answerSuccess({ account: await service.readMyAccount(user!) }),
+});
+
+/** POST /api/security/lock: auto-lock; the PIN is needed again. */
+export const lockRoute = secureRoute({
+  name: "security.lock",
+  auth: "required",
+  rateLimit: LIMITS.lock,
+  handle: async ({ user, request, requestId }) => {
+    await service.lockApp(user!.id, factsOf(request, requestId));
+    return answerSuccess({});
+  },
+});
+
+/** POST /api/security/devices/forget: sign out other devices and forget remembered ones. */
+export const forgetDevicesRoute = secureRoute({
+  name: "security.devices-forget",
+  auth: "required",
+  rateLimit: LIMITS.forgetDevices,
+  handle: async ({ user, request, requestId }) => {
+    await service.forgetOtherDevices(user!.id, factsOf(request, requestId));
+    return answerSuccess({});
+  },
+});
+
+/** POST /api/security/pin/reset/request: emails a code to the account's own address. */
+export const requestPinResetRoute = secureRoute({
+  name: "security.pin-reset-request",
+  auth: "required",
+  rateLimit: LIMITS.pinResetRequest,
+  handle: async ({ user, request, requestId }) => {
+    await service.requestPinResetCode(user!, factsOf(request, requestId));
+    return answerSuccess({});
+  },
+});
+
+/** POST /api/security/pin/reset/verify: right code → a one-time pass for 10 minutes. */
+export const verifyPinResetRoute = secureRoute({
+  name: "security.pin-reset-verify",
+  auth: "required",
+  input: schema.pinResetCodeInput,
+  rateLimit: LIMITS.pinResetCheck,
+  handle: async ({ input, user, request, requestId }) => {
+    const resetToken = await service.verifyPinResetCode(user!, input.code, factsOf(request, requestId));
+    return answerSuccess({ resetToken });
+  },
+});
+
+/** POST /api/security/pin/reset: the pass and the new PIN. Unlocks and puts the tries back to 0. */
+export const resetPinRoute = secureRoute({
+  name: "security.pin-reset",
+  auth: "required",
+  input: schema.pinResetInput,
+  rateLimit: LIMITS.pinResetCheck,
+  handle: async ({ input, user, request, requestId }) => {
+    await service.resetPinWithPass(user!.id, input.resetToken, input.pin, factsOf(request, requestId));
     return answerSuccess({});
   },
 });

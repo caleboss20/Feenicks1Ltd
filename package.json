@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
-    "flags:copy": "node scripts/copy-flags.mjs"
+    "flags:copy": "node scripts/copy-flags.mjs",
+    "check:rls": "node --env-file=.env.local scripts/check-rls.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
