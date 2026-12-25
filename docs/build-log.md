@@ -7,6 +7,31 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: API reference for the team (`docs/api/`)
+
+- **What:**
+  - **`docs/api/openapi.yaml`**: the whole API (31 routes) in OpenAPI 3.1:
+    input schemas, every answer with its status and message, examples, and
+    our own fields for rate limits, two-step, recent PIN, staff roles,
+    account steps and audit lines. Valid per Redocly (3 accepted warnings).
+  - **Readable pages**: `docs/api/README.md` (the shared rules: answer shape,
+    guards and their order, status codes, rate limits, uploads, calling from
+    the app, trying by hand, a checklist for new routes), then
+    `auth-and-security.md`, `account-and-kyc.md`, `staff-ops.md`.
+  - **A contract test** (`src/server/apiContract.test.ts`): `npm test` fails
+    if a route file has no entry in `openapi.yaml` or no write-up on a page,
+    or the spec lists a route that doesn't exist. Checked by breaking it on
+    purpose: it failed, then passed again once restored.
+- **OWASP risks handled:**
+  - **A06 design:** every route's guards (login, two-step, PIN, staff role,
+    step) are written next to it, so a missing guard stands out in review.
+  - **A02 settings:** the docs say on purpose what is public (only
+    `/api/health`) and that the API is same-site only, not a partner API.
+- **Checklist (part 3):** no code paths changed; docs and build log updated ✅.
+- **Checked:** 94 tests, lint and typecheck pass; Redocly lint valid.
+
+---
+
 ## 25 Dec 2026: build step 3, KYC (the `kyc` module) with staff review
 
 - **What:**

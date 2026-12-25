@@ -22,6 +22,7 @@
 | **Bucket** | A folder in Supabase Storage with its own access rules |
 | **CODEOWNERS** | A GitHub file that names who must review changes to each folder |
 | **Clickjacking** | Showing our page invisibly inside another site so the user clicks our buttons without knowing |
+| **Contract test** | A test that checks two things that must agree still agree. Ours fails if a route exists without API docs, or the docs describe a route that doesn't exist |
 | **Cookie** | A small piece of data the browser keeps and sends back to our server with each request |
 | **CSP (Content Security Policy)** | A header that tells the browser which scripts and sources a page may use |
 | **CSRF** | Cross-site request forgery: a fake website making your browser send a request to our site as you |
@@ -60,6 +61,7 @@
 | **Migration** | A dated SQL file that creates or changes database tables, kept in the code so every copy of the database matches |
 | **Multipart form** | The way a browser sends a file together with text fields in one request (`multipart/form-data`) |
 | **NAV (net asset value)** | The price of one share (unit) of a fund, worked out every day. GH₵ 1,000 at GH₵ 10 a unit buys 100 units |
+| **OpenAPI** | A standard way to write down an API (every route, input and answer) in a file that tools can read: Swagger UI shows it as a web page, Postman imports it. Ours is `docs/api/openapi.yaml` |
 | **Origin header** | A line the browser adds to each request saying which website sent it. Other websites can't fake it, so we use it to block CSRF |
 | **OWASP** | The Open Worldwide Application Security Project, a non-profit that publishes web security guidance |
 | **Parameterised query** | Sending values to the database separately from the command, so they can never be run as code |

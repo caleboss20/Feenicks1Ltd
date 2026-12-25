@@ -19,9 +19,10 @@
 | 8 | [8-what-each-part-does.md](8-what-each-part-does.md) | Each feature and guard: what it does for the user, the system and the company |
 | 9 | [words.md](words.md) | Every technical word used in these docs, in plain English |
 | 10 | [build-log.md](build-log.md) | A dated record of each backend change: what, why, and how it was checked |
+| 11 | [api/](api/README.md) | **API reference**: every route, who may call it, what to send, every answer and status code, rate limits, examples; plus `openapi.yaml` for tools |
 
 **New to the team?** Read 1, 2, 3 and 5 to understand the app, 7 to start
-coding, and 6 before you get stuck. **Explaining it to the CEO or an
+coding, 11 when you call or build a route, and 6 before you get stuck. **Explaining it to the CEO or an
 investor?** Start with 8.
 
 ## Three rules for this project

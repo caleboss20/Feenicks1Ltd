@@ -1,0 +1,1178 @@
+# Feenicks1 API: the machine-readable contract (OpenAPI 3.1).
+#
+# In simple words: every door into our server, written so that tools can read
+# it (Swagger UI, Postman, Insomnia, code generators). The readable version
+# for people is docs/api/README.md and the pages next to it.
+#
+# Kept honest by src/server/apiContract.test.ts: `npm test` fails if a route
+# file exists without an entry here, or an entry here has no route file.
+#
+# Source of truth is the code. When a route changes, change this file in the
+# same commit: input (…schema.ts), rate limit (…routes.ts), messages
+# (…service.ts, platform/http/apiAnswer.ts).
+#
+# Our own extensions (x-…):
+#   x-rate-limit   max tries, per how many seconds, counted by "ip" or "user"
+#   x-two-step     "required" (default when logged in), or "not-checked"
+#   x-recent-pin   true: the PIN must have been entered in the last 5 minutes
+#   x-staff-roles  staff roles allowed (also needs two-step on and passed)
+#   x-account-step the account step(s) this route is allowed at
+#   x-audit        audit-log action(s) written
+
+openapi: 3.1.0
+info:
+  title: Feenicks1 API
+  version: "0.3.0"
+  summary: The Feenicks1 app's own server (Next.js route handlers over Supabase).
+  license:
+    name: Proprietary. Internal to Feenicks1 Ltd.
+  description: |
+    Same-site only: this API serves the Feenicks1 web app and is not a public
+    API. Every answer is JSON, `Cache-Control: no-store`, and has one of two shapes:
+
+    - success: `{ "ok": true, ...data }`
+    - failure: `{ "ok": false, "message": "...", "reference"?: "...", "field"?: "..." }`
+
+    `message` is safe to show on screen as it is. `reference` appears only on
+    500 errors and points to our server logs. See docs/api/README.md.
+servers:
+  - url: http://localhost:3000
+    description: Your computer (npm run dev)
+  - url: https://{deployment}
+    description: A Vercel deployment (preview or production)
+    variables:
+      deployment:
+        default: feenicks1.vercel.app
+
+tags:
+  - name: health
+    description: Is the server up?
+  - name: auth
+    description: Sign-up, log-in, two-step, log-out, password reset (module identity)
+  - name: security
+    description: PIN, Forgot PIN, authenticator app, lock, devices (module identity)
+  - name: account
+    description: Who is logged in, finishing setup and onboarding (modules identity, kyc)
+  - name: kyc
+    description: Investment goals, ID check, profile, investor risk profile (module kyc)
+  - name: ops
+    description: Staff only. Reviewing ID checks (module kyc)
+
+security:
+  - session: []
+
+paths:
+  # ── health ────────────────────────────────────────────────────────────────
+  /api/health:
+    get:
+      tags: [health]
+      operationId: health
+      summary: Is the server up?
+      description: Public on purpose, so it says as little as possible. Never keys, versions or environment.
+      security: []
+      responses:
+        "200":
+          description: The server answers.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Ok"
+                  - type: object
+                    required: [status, backend]
+                    properties:
+                      status: { const: up }
+                      backend: { enum: [connected, not-configured] }
+              example: { ok: true, status: up, backend: connected }
+
+  # ── auth ──────────────────────────────────────────────────────────────────
+  /api/auth/sign-up:
+    post:
+      tags: [auth]
+      operationId: signUp
+      summary: Create an account; emails a 6-digit code.
+      security: []
+      x-rate-limit: { max: 10, perSeconds: 3600, by: ip }
+      x-audit: [auth.sign-up, auth.sign-up-repeated]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, remember]
+              additionalProperties: false
+              properties:
+                email: { $ref: "#/components/schemas/Email" }
+                password: { $ref: "#/components/schemas/NewPassword" }
+                remember: { type: boolean, description: "Keep me logged in after the browser closes." }
+                referralCode: { type: [string, "null"], pattern: "^F1[A-Z0-9]{1,6}$" }
+            example: { email: ama@example.com, password: "Sunrise2026", remember: true, referralCode: F1AB12 }
+      responses:
+        "201": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Bad input, or the password is too easy to guess.
+          content:
+            application/json:
+              example: { ok: false, message: "This password is too easy to guess. Choose a different one." }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+        "503": { $ref: "#/components/responses/NotAvailable" }
+
+  /api/auth/verify-email/send:
+    post:
+      tags: [auth]
+      operationId: sendEmailCode
+      summary: Send the email code again.
+      description: Answers the same whether or not the address has an account, so it can't be used to find customers.
+      security: []
+      x-rate-limit: { max: 10, perSeconds: 3600, by: ip, alsoPerEmail: { max: 3, perSeconds: 3600 } }
+      x-audit: [auth.verify-email-sent]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailOnly" }
+            example: { email: ama@example.com }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/BadInput" }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/auth/verify-email:
+    post:
+      tags: [auth]
+      operationId: verifyEmail
+      summary: Check the email code; logs the user in.
+      description: Sets the login cookies. The account moves to step `kyc-investment-goals`.
+      security: []
+      x-rate-limit: { max: 20, perSeconds: 900, by: ip, alsoPerEmail: { max: 5, perSeconds: 900 } }
+      x-audit: [auth.email-verified, auth.verify-email-failed]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email: { $ref: "#/components/schemas/Email" }
+                code: { $ref: "#/components/schemas/OneTimeCode" }
+            example: { email: ama@example.com, code: "482913" }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Wrong or expired code, or bad input.
+          content:
+            application/json:
+              example: { ok: false, message: "That code isn't right. Check your email and try again." }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/auth/login:
+    post:
+      tags: [auth]
+      operationId: logIn
+      summary: Email and password.
+      description: |
+        Either logged in (`signed-in`, with the step to carry on from), or the
+        password was right but two-step is on (`two-factor-required`): then
+        call /api/auth/login/verify with the authenticator code. A remembered
+        device skips that second step.
+      security: []
+      x-rate-limit: { max: 20, perSeconds: 900, by: ip, alsoPerEmail: { max: 5, perSeconds: 900 } }
+      x-audit: [auth.log-in, auth.log-in-password-ok, auth.log-in-remembered-device, auth.log-in-failed]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, remember]
+              properties:
+                email: { $ref: "#/components/schemas/Email" }
+                password: { type: string, minLength: 1, maxLength: 72 }
+                remember: { type: boolean }
+            example: { email: ama@example.com, password: "Sunrise2026", remember: false }
+      responses:
+        "200":
+          description: Logged in, or the authenticator code is needed next.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Ok"
+                  - oneOf:
+                      - type: object
+                        required: [status, email, nextStep]
+                        properties:
+                          status: { const: signed-in }
+                          email: { type: string }
+                          nextStep: { $ref: "#/components/schemas/AccountStep" }
+                      - type: object
+                        required: [status, challenge]
+                        properties:
+                          status: { const: two-factor-required }
+                          challenge:
+                            type: object
+                            properties:
+                              token: { type: string, description: "A label only; the server finds the user's factor itself." }
+                              method: { const: authenticator-app }
+                              maskedPhone: { type: string }
+                              expiresAt: { type: integer, description: "Milliseconds since 1970." }
+                              rememberSession: { type: boolean }
+              examples:
+                signedIn: { value: { ok: true, status: signed-in, email: ama@example.com, nextStep: complete } }
+                twoStep:
+                  value:
+                    ok: true
+                    status: two-factor-required
+                    challenge: { token: aal2, method: authenticator-app, maskedPhone: "", expiresAt: 1798200000000, rememberSession: false }
+        "400": { $ref: "#/components/responses/BadInput" }
+        "401":
+          description: Wrong email or password (never says which).
+          content:
+            application/json:
+              example: { ok: false, message: "Incorrect email or password. Check them and try again." }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/auth/login/verify:
+    post:
+      tags: [auth]
+      operationId: verifyLogInCode
+      summary: The authenticator code after the password.
+      description: Needs the half-logged-in session from /api/auth/login. The only route that skips the two-step check, because it is the two-step check.
+      x-two-step: not-checked
+      x-rate-limit: { max: 5, perSeconds: 900, by: user }
+      x-audit: [auth.two-step-passed, auth.two-step-failed, auth.device-remembered]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                challengeToken: { type: string, maxLength: 100 }
+                code: { type: string, pattern: "^\\d{6}$" }
+                rememberDevice: { type: boolean, description: "Remember this device for 30 days (sealed cookie)." }
+            example: { code: "731045", rememberDevice: true }
+      responses:
+        "200":
+          description: Fully logged in.
+          content:
+            application/json:
+              example: { ok: true, nextStep: complete }
+        "400":
+          description: Wrong code.
+          content:
+            application/json:
+              example: { ok: false, message: "That code isn't right. Use the newest code from your app." }
+        "401": { $ref: "#/components/responses/NotLoggedIn" }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logOut
+      summary: Log out and clear the login cookies.
+      description: Works even with an expired session, so cookies can always be cleared.
+      security: []
+      x-rate-limit: { max: 30, perSeconds: 60, by: ip }
+      x-audit: [auth.log-out]
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/auth/password-reset/request:
+    post:
+      tags: [auth]
+      operationId: requestPasswordReset
+      summary: Email a password-reset code.
+      description: Answers the same whether or not the address has an account. Text messages (`sms`) aren't available yet.
+      security: []
+      x-rate-limit: { max: 10, perSeconds: 3600, by: ip, alsoPerEmail: { max: 3, perSeconds: 3600 } }
+      x-audit: [auth.password-reset-requested]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, contact]
+              properties:
+                method: { enum: [email, sms] }
+                contact: { type: string, minLength: 3, maxLength: 254 }
+            example: { method: email, contact: ama@example.com }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Bad input, or `sms` chosen.
+          content:
+            application/json:
+              example: { ok: false, message: "Text-message codes aren't available yet. Please use email." }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/auth/password-reset/verify:
+    post:
+      tags: [auth]
+      operationId: verifyPasswordReset
+      summary: Check the reset code; returns a one-time pass.
+      security: []
+      x-rate-limit: { max: 20, perSeconds: 900, by: ip, alsoPerEmail: { max: 5, perSeconds: 900 } }
+      x-audit: [auth.password-reset-code-ok, auth.password-reset-code-failed]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contact, code]
+              properties:
+                contact: { type: string, minLength: 3, maxLength: 254 }
+                code: { $ref: "#/components/schemas/OneTimeCode" }
+            example: { contact: ama@example.com, code: "559210" }
+      responses:
+        "200":
+          description: Right code. Use `resetToken` once, within 10 minutes.
+          content:
+            application/json:
+              example: { ok: true, resetToken: "c2VjcmV0LW9uZS10aW1lLXBhc3MtZXhhbXBsZQ" }
+        "400":
+          description: Wrong code.
+          content:
+            application/json:
+              example: { ok: false, message: "That code isn't right. Check your email and try again." }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/auth/password-reset/complete:
+    post:
+      tags: [auth]
+      operationId: completePasswordReset
+      summary: Set the new password with the one-time pass.
+      description: Signs out every session of the account (Supabase "global" sign-out), so a thief logged in elsewhere is thrown out.
+      security: []
+      x-rate-limit: { max: 10, perSeconds: 900, by: ip }
+      x-audit: [auth.password-reset]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resetToken, newPassword]
+              properties:
+                resetToken: { type: string, minLength: 16, maxLength: 100 }
+                newPassword: { $ref: "#/components/schemas/NewPassword" }
+            example: { resetToken: "c2VjcmV0LW9uZS10aW1lLXBhc3MtZXhhbXBsZQ", newPassword: "Harmattan2027" }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Bad input or weak password.
+          content:
+            application/json:
+              example: { ok: false, message: "This password is too easy to guess. Choose a different one." }
+        "401":
+          description: Pass expired or already used.
+          content:
+            application/json:
+              example: { ok: false, message: "This reset link has expired. Please ask for a new code." }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  # ── security ──────────────────────────────────────────────────────────────
+  /api/security/pin:
+    post:
+      tags: [security]
+      operationId: createPin
+      summary: Create the first 4-digit PIN.
+      description: Hashed with Argon2id; the PIN itself is never stored.
+      x-account-step: [create-pin]
+      x-rate-limit: { max: 5, perSeconds: 900, by: user }
+      x-audit: [security.pin-created]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Pin" }
+            example: { pin: "4827" }
+      responses:
+        "201": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Weak PIN (e.g. 1234, 0000), or a PIN already exists.
+          content:
+            application/json:
+              example: { ok: false, message: "You already have a PIN. Use Forgot PIN to change it." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403":
+          description: Earlier steps not finished, or not from our app.
+          content:
+            application/json:
+              example: { ok: false, message: "Please finish the earlier steps first." }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/security/pin/verify:
+    post:
+      tags: [security]
+      operationId: verifyPin
+      summary: Check the PIN (unlocks the app).
+      description: 5 wrong tries lock the PIN until Forgot PIN. The count is kept on the server.
+      x-rate-limit: { max: 5, perSeconds: 900, by: user }
+      x-audit: [security.pin-verified, security.pin-locked]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Pin" }
+            example: { pin: "4827" }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Wrong PIN, or no PIN yet.
+          content:
+            application/json:
+              example: { ok: false, message: "Wrong PIN. Please try again." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403":
+          description: Locked after 5 wrong tries.
+          content:
+            application/json:
+              example: { ok: false, message: "Your PIN is locked after 5 wrong tries. Use Forgot PIN to choose a new one." }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/security/pin/reset/request:
+    post:
+      tags: [security]
+      operationId: requestPinReset
+      summary: Forgot PIN, step 1. Emails a 6-digit code to the account's own address.
+      x-rate-limit: { max: 3, perSeconds: 3600, by: user }
+      x-audit: [security.pin-reset-requested]
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/security/pin/reset/verify:
+    post:
+      tags: [security]
+      operationId: verifyPinReset
+      summary: Forgot PIN, step 2. Right code gives a one-time pass for 10 minutes.
+      x-rate-limit: { max: 5, perSeconds: 900, by: user }
+      x-audit: [security.pin-reset-code-ok, security.pin-reset-code-failed]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, pattern: "^\\d{6}$" }
+            example: { code: "318204" }
+      responses:
+        "200":
+          description: The pass (43 characters).
+          content:
+            application/json:
+              example: { ok: true, resetToken: "Qm9va2xldC1leGFtcGxlLXBhc3MtNDMtY2hhcmFjdGV" }
+        "400":
+          description: Wrong code.
+          content:
+            application/json:
+              example: { ok: false, message: "That code isn't right. Check your email and try again." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/security/pin/reset:
+    post:
+      tags: [security]
+      operationId: resetPin
+      summary: Forgot PIN, step 3. The pass and the new PIN; unlocks.
+      x-rate-limit: { max: 5, perSeconds: 900, by: user }
+      x-audit: [security.pin-reset]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resetToken, pin]
+              properties:
+                resetToken: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+                pin: { type: string, maxLength: 10 }
+            example: { resetToken: "Qm9va2xldC1leGFtcGxlLXBhc3MtNDMtY2hhcmFjdGV", pin: "9051" }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Weak PIN, or the same PIN as before.
+          content:
+            application/json:
+              example: { ok: false, message: "That's your current PIN. Choose a different one." }
+        "401":
+          description: Not logged in, or the pass expired or was used.
+          content:
+            application/json:
+              example: { ok: false, message: "This reset has expired. Please ask for a new code." }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/security/two-factor/authenticator/start:
+    post:
+      tags: [security]
+      operationId: startAuthenticator
+      summary: Start adding an authenticator app; returns the QR details.
+      x-recent-pin: true
+      x-rate-limit: { max: 5, perSeconds: 3600, by: user }
+      x-audit: [security.two-factor-setup-started]
+      responses:
+        "200":
+          description: Show `otpAuthUri` as a QR code, and `secret` for typing in by hand.
+          content:
+            application/json:
+              example: { ok: true, secret: JBSWY3DPEHPK3PXP, otpAuthUri: "otpauth://totp/Feenicks1:ama%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Feenicks1" }
+        "400":
+          description: Two-step already on.
+          content:
+            application/json:
+              example: { ok: false, message: "Two-step verification is already on." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/PinNeeded" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/security/two-factor/authenticator/confirm:
+    post:
+      tags: [security]
+      operationId: confirmAuthenticator
+      summary: Confirm the app with its first code; two-step is then on.
+      x-recent-pin: true
+      x-rate-limit: { max: 5, perSeconds: 900, by: user }
+      x-audit: [security.two-factor-on]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, pattern: "^\\d{6}$" }
+            example: { code: "604117" }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Wrong code.
+          content:
+            application/json:
+              example: { ok: false, message: "That code isn't right. Codes change every 30 seconds, so use the newest one." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/PinNeeded" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/security/lock:
+    post:
+      tags: [security]
+      operationId: lockApp
+      summary: Auto-lock. The PIN is needed again before anything else.
+      x-rate-limit: { max: 30, perSeconds: 60, by: user }
+      x-audit: [security.app-locked]
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/security/devices/forget:
+    post:
+      tags: [security]
+      operationId: forgetDevices
+      summary: Sign out every other device and forget remembered ones.
+      x-rate-limit: { max: 5, perSeconds: 900, by: user }
+      x-audit: [security.devices-forgotten]
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  # ── account ───────────────────────────────────────────────────────────────
+  /api/me:
+    get:
+      tags: [account]
+      operationId: readMe
+      summary: The logged-in person's own account and profile. Nothing secret.
+      x-rate-limit: { max: 120, perSeconds: 60, by: user }
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Ok"
+                  - type: object
+                    required: [account]
+                    properties:
+                      account: { $ref: "#/components/schemas/MyAccount" }
+              example:
+                ok: true
+                account:
+                  email: ama@example.com
+                  step: complete
+                  twoFactorMethod: authenticator-app
+                  pinEnteredAt: 1798190000000
+                  fullName: Ama Mensah
+                  phone: "241234567"
+                  avatarUrl: "https://<project>.supabase.co/storage/v1/object/sign/avatars/...?token=..."
+                  riskLevel: moderate
+                  investorSegment: investor
+                  hasFinishedOnboarding: true
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/account/setup-complete:
+    post:
+      tags: [account]
+      operationId: completeSetup
+      summary: Two-step set up or skipped. The account moves to `complete`.
+      x-account-step: [two-factor]
+      x-rate-limit: { max: 10, perSeconds: 60, by: user }
+      x-audit: [account.setup-complete]
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/me/onboarding-finished:
+    post:
+      tags: [account]
+      operationId: markOnboardingFinished
+      summary: The start-investing journey is over. Safe to call more than once.
+      x-account-step: [complete]
+      x-rate-limit: { max: 30, perSeconds: 60, by: user }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  # ── kyc ───────────────────────────────────────────────────────────────────
+  /api/kyc/investment-goals:
+    put:
+      tags: [kyc]
+      operationId: saveInvestmentGoals
+      summary: Why they invest. An empty list means skipped. Moves to `kyc-verify-identity`.
+      x-account-step: [kyc-investment-goals, "and later"]
+      x-rate-limit: { max: 20, perSeconds: 3600, by: user }
+      x-audit: [kyc.goals-saved]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [goals]
+              properties:
+                goals:
+                  type: array
+                  uniqueItems: true
+                  maxItems: 6
+                  items: { enum: [grow-wealth, retirement, regular-income, children-education, home-property, other] }
+            example: { goals: [grow-wealth, children-education] }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/BadInput" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/kyc/residency:
+    put:
+      tags: [kyc]
+      operationId: saveResidency
+      summary: Nationality and ID document. Starts (or changes) the ID check.
+      x-account-step: [kyc-verify-identity, "and later"]
+      x-rate-limit: { max: 20, perSeconds: 3600, by: user }
+      x-audit: [kyc.document-chosen]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nationality, identityDocument]
+              properties:
+                nationality: { type: string, minLength: 2, maxLength: 2, description: "Country code from identityDocuments.ts (COUNTRIES)." }
+                identityDocument: { $ref: "#/components/schemas/IdDocument" }
+            example: { nationality: GH, identityDocument: ghana-card }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: That document can't be used with that nationality, or bad input.
+          content:
+            application/json:
+              example: { ok: false, message: "This ID can't be used with your nationality. Choose another one." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "409": { $ref: "#/components/responses/AlreadyChecking" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/kyc/id-document:
+    post:
+      tags: [kyc]
+      operationId: addIdPhoto
+      summary: One photo of the ID (front, back or passport photo page).
+      description: |
+        Photo upload. Read only after login, two-step and rate limit. At most
+        3 MB, and it must really be JPEG, PNG or WebP by its first bytes. The
+        app shrinks photos to at most 1600 px first. Stored privately; never
+        returned to the customer.
+      x-account-step: [kyc-verify-identity, "and later"]
+      x-rate-limit: { max: 20, perSeconds: 3600, by: user }
+      x-audit: [kyc.id-photo-added]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document, side, photo]
+              properties:
+                document: { $ref: "#/components/schemas/IdDocument" }
+                side: { enum: [front, back, photo-page] }
+                photo: { type: string, format: binary, maxLength: 3145728 }
+            encoding:
+              photo: { contentType: "image/jpeg, image/png, image/webp" }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: No check started, a photo for a different ID, a side this ID doesn't have, no photo, or bad fields.
+          content:
+            application/json:
+              example: { ok: false, message: "This photo is for a different ID. Start again with the ID you chose." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "409": { $ref: "#/components/responses/AlreadyChecking" }
+        "413": { $ref: "#/components/responses/PhotoNotAccepted" }
+        "415": { $ref: "#/components/responses/PhotoNotAccepted" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/kyc/selfie:
+    post:
+      tags: [kyc]
+      operationId: addSelfie
+      summary: The selfie. The check then waits for review; the account moves to `kyc-profile`.
+      description: |
+        Every side of the chosen ID must be in first. The server compares the
+        selfie with the ID photo it stored (never one sent by the phone). Today
+        a `kyc_reviewer` decides; later the KYC provider (decision 17).
+      x-account-step: [kyc-verify-identity, "and later"]
+      x-rate-limit: { max: 10, perSeconds: 3600, by: user }
+      x-audit: [kyc.submitted]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [source, photo]
+              properties:
+                source: { enum: [camera, upload] }
+                photo: { type: string, format: binary, maxLength: 3145728 }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Sides missing, or no check started.
+          content:
+            application/json:
+              example: { ok: false, message: "Please photograph every side of your ID first." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "409": { $ref: "#/components/responses/AlreadyChecking" }
+        "413": { $ref: "#/components/responses/PhotoNotAccepted" }
+        "415": { $ref: "#/components/responses/PhotoNotAccepted" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/profile:
+    put:
+      tags: [kyc]
+      operationId: saveProfile
+      summary: Profile details and an optional picture. Moves to `create-pin`.
+      description: One phone number per account (a unique index); a taken number answers 409 with `field "phone"`.
+      x-account-step: [kyc-profile, "and later"]
+      x-rate-limit: { max: 10, perSeconds: 900, by: user }
+      x-audit: [kyc.profile-saved]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [fullName, dateOfBirth, gender, phone, digitalAddress]
+              properties:
+                fullName: { type: string, description: "First and last name as on the ID; letters, spaces, ' . -" }
+                dateOfBirth: { type: string, format: date, description: "1960-01-01 or later; at least 18 years old." }
+                gender: { enum: [male, female] }
+                phone: { type: string, description: "Ghana number; stored as 9 digits without +233 (e.g. 241234567)." }
+                digitalAddress: { type: string, description: "GhanaPost GPS, e.g. GA-123-4567." }
+                photo: { type: string, format: binary, maxLength: 524288, description: "Optional. JPEG only, at most 512 KB (the app sends 256 × 256)." }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/BadInput" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "409":
+          description: The phone number belongs to another account.
+          content:
+            application/json:
+              example: { ok: false, message: "This number is already registered to another account. Use a different number.", field: phone }
+        "413": { $ref: "#/components/responses/PhotoNotAccepted" }
+        "415":
+          description: The picture isn't a real JPEG.
+          content:
+            application/json:
+              example: { ok: false, message: "Please choose a JPEG picture." }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/investor-profile:
+    post:
+      tags: [kyc]
+      operationId: saveRiskProfile
+      summary: The investor risk questionnaire. The score is worked out on the server.
+      description: Every questionnaire is kept and never edited (suitability record). Score 6–18; up to 10 conservative, up to 14 moderate, above that aggressive.
+      x-account-step: [complete]
+      x-rate-limit: { max: 10, perSeconds: 3600, by: user }
+      x-audit: [kyc.risk-profile-saved]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [segment, answers]
+              properties:
+                segment: { enum: [student, investor, business-owner] }
+                answers:
+                  type: object
+                  description: Question id → index of the chosen answer (riskProfileQuestions.ts). Every question, nothing extra.
+                  additionalProperties: { type: integer, minimum: 0 }
+            example:
+              segment: investor
+              answers: { horizon: 1, income: 2, priority: 1, share-of-savings: 0, market-drop: 1, experience: 2 }
+      responses:
+        "200":
+          description: The result.
+          content:
+            application/json:
+              example: { ok: true, level: moderate, score: 13 }
+        "400":
+          description: A question missing or an answer out of range.
+          content:
+            application/json:
+              example: { ok: false, message: "Please answer every question." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  # ── ops (staff) ───────────────────────────────────────────────────────────
+  /api/ops/kyc:
+    get:
+      tags: [ops]
+      operationId: listReviewQueue
+      summary: ID checks waiting for review, oldest first.
+      x-staff-roles: [kyc_reviewer, admin]
+      x-rate-limit: { max: 120, perSeconds: 60, by: user }
+      responses:
+        "200":
+          description: The queue (no names or photos here).
+          content:
+            application/json:
+              example:
+                ok: true
+                waiting:
+                  - { id: 6f1c2a4e-1b7d-4c55-9a43-2f8f7f0d9b11, submittedAt: "2026-12-25T10:04:00Z", document: ghana-card, nationality: GH, selfieSource: camera }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/StaffOnly" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/ops/kyc/{id}:
+    get:
+      tags: [ops]
+      operationId: openForReview
+      summary: One check, with photo links that expire after 60 seconds.
+      description: Every opening is written in the audit log. A reviewer can't open their own check.
+      x-staff-roles: [kyc_reviewer, admin]
+      x-rate-limit: { max: 60, perSeconds: 60, by: user }
+      x-audit: [ops.kyc-opened]
+      parameters:
+        - $ref: "#/components/parameters/SubmissionId"
+      responses:
+        "200":
+          description: The check.
+          content:
+            application/json:
+              example:
+                ok: true
+                check:
+                  id: 6f1c2a4e-1b7d-4c55-9a43-2f8f7f0d9b11
+                  status: pending-review
+                  document: ghana-card
+                  nationality: GH
+                  selfieSource: camera
+                  submittedAt: "2026-12-25T10:04:00Z"
+                  customer: { fullName: Ama Mensah, dateOfBirth: "1994-03-12", gender: female }
+                  photos: { front: "https://…signed…", back: "https://…signed…", photoPage: null, selfie: "https://…signed…" }
+                  photoLinksExpireInSeconds: 60
+        "400": { $ref: "#/components/responses/BadInput" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403":
+          description: Not a reviewer, or their own check.
+          content:
+            application/json:
+              example: { ok: false, message: "You can't review your own ID check." }
+        "404": { $ref: "#/components/responses/CheckNotFound" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/ops/kyc/{id}/review:
+    post:
+      tags: [ops]
+      operationId: decideCheck
+      summary: Approve, or reject with a reason the customer will see.
+      description: Decided once, by a `kyc_reviewer` or `admin`, never their own (enforced again in the database function review_kyc_submission).
+      x-staff-roles: [kyc_reviewer, admin]
+      x-rate-limit: { max: 60, perSeconds: 60, by: user }
+      x-audit: [ops.kyc-approved, ops.kyc-rejected]
+      parameters:
+        - $ref: "#/components/parameters/SubmissionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { enum: [approved, rejected] }
+                note: { type: string, maxLength: 1000, description: "For staff only." }
+                reason: { type: string, minLength: 5, maxLength: 300, description: "Shown to the customer. Required when rejecting." }
+            examples:
+              approve: { value: { decision: approved, note: "Name and date of birth match the card." } }
+              reject: { value: { decision: rejected, reason: "The photo of the back of your card is blurred. Please take it again." } }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/BadInput" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403":
+          description: Not a reviewer, or their own check.
+          content:
+            application/json:
+              example: { ok: false, message: "You don't have access to this." }
+        "404": { $ref: "#/components/responses/CheckNotFound" }
+        "409":
+          description: Already decided.
+          content:
+            application/json:
+              example: { ok: false, message: "This check was already decided." }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: sb-<project-ref>-auth-token
+      description: |
+        Supabase's login cookie (httpOnly, Secure, SameSite=Lax), set by
+        verify-email and log-in. Routes also need the request to come from our
+        own site (Origin / Sec-Fetch-Site), and two-step when it is on.
+
+  parameters:
+    SubmissionId:
+      name: id
+      in: path
+      required: true
+      description: The ID check's id (a UUID).
+      schema: { type: string, format: uuid }
+
+  schemas:
+    Ok:
+      type: object
+      required: [ok]
+      properties:
+        ok: { const: true }
+    Failure:
+      type: object
+      required: [ok, message]
+      properties:
+        ok: { const: false }
+        message: { type: string, description: "Safe to show on screen as it is." }
+        reference: { type: string, description: "Only on 500: find it in the server logs." }
+        field: { type: string, description: "The form field the problem is about, e.g. phone." }
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+      description: Trimmed and lower-cased on the server.
+    EmailOnly:
+      type: object
+      required: [email]
+      properties:
+        email: { $ref: "#/components/schemas/Email" }
+    NewPassword:
+      type: string
+      minLength: 8
+      maxLength: 72
+      description: The rules in src/features/auth/authValidation.ts (PASSWORD_RULES), same as the screen.
+    OneTimeCode:
+      type: string
+      pattern: "^\\d{6,10}$"
+    Pin:
+      type: object
+      required: [pin]
+      properties:
+        pin: { type: string, maxLength: 10, description: "4 digits; easy PINs are refused with a reason." }
+    IdDocument:
+      enum: [ghana-card, non-citizen-ghana-card, drivers-licence, passport]
+    AccountStep:
+      enum: [verify-email, kyc-investment-goals, kyc-verify-identity, kyc-profile, create-pin, two-factor, complete]
+    MyAccount:
+      type: object
+      properties:
+        email: { type: [string, "null"] }
+        step: { $ref: "#/components/schemas/AccountStep" }
+        twoFactorMethod: { type: [string, "null"], enum: [authenticator-app, null], description: "Only the authenticator app exists on the server today." }
+        pinEnteredAt: { type: [integer, "null"], description: "When the PIN was entered (ms), or null while locked." }
+        fullName: { type: [string, "null"] }
+        phone: { type: [string, "null"] }
+        avatarUrl: { type: [string, "null"], description: "Signed link, works for 1 hour." }
+        riskLevel: { type: [string, "null"], enum: [conservative, moderate, aggressive, null] }
+        investorSegment: { type: [string, "null"], enum: [student, investor, business-owner, null] }
+        hasFinishedOnboarding: { type: boolean }
+
+  responses:
+    Done:
+      description: It worked.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Ok" }
+          example: { ok: true }
+    BadInput:
+      description: The input doesn't match the schema (wrong type, length, value or extra size).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "Some details aren't right. Check them and try again." }
+    NotLoggedIn:
+      description: No valid login.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "Please log in again, then try once more." }
+    NotLoggedInOrTwoStep:
+      description: No valid login, or two-step is on and not passed in this session.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          examples:
+            notLoggedIn: { value: { ok: false, message: "Please log in again, then try once more." } }
+            twoStep: { value: { ok: false, message: "Please confirm it's you with your two-step code, then try again." } }
+    NotFromOurApp:
+      description: The request didn't come from our own site (cross-site request refused).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "This request didn't come from the Feenicks1 app." }
+    PinNeeded:
+      description: The PIN wasn't entered in the last 5 minutes (or the app is locked).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "Please enter your PIN, then try again." }
+    WrongStep:
+      description: The account hasn't reached this step yet (or not from our app).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "Please finish the earlier steps first." }
+    StaffOnly:
+      description: Not a staff member with the right role, or staff without two-step.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "You don't have access to this." }
+    AlreadyChecking:
+      description: An ID check is already waiting for review, or the ID is already verified.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          examples:
+            checking: { value: { ok: false, message: "Your ID is already being checked. We'll let you know when it's done." } }
+            verified: { value: { ok: false, message: "Your ID is already verified." } }
+    PhotoNotAccepted:
+      description: Too big, or not really a JPEG/PNG/WebP (checked by its first bytes, not its name).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "We couldn't use that photo. Take it again as a JPEG or PNG under 3 MB." }
+    CheckNotFound:
+      description: No ID check with that id.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "We couldn't find this check." }
+    TooManyTries:
+      description: Rate limit reached. Try again after the window.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "Too many tries. Please wait a moment, then try again." }
+    SomethingWentWrong:
+      description: An unexpected error. Details are only in our logs, under `reference`.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "Something went wrong. Please try again in a moment.", reference: "7K2M9QXA" }
+    NotAvailable:
+      description: The backend isn't set up on this deployment (demo-only build).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Failure" }
+          example: { ok: false, message: "This isn't available yet. Please try again later." }

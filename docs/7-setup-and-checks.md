@@ -131,7 +131,8 @@ raw error.
 
 | Command | What it proves | Needs |
 |---|---|---|
-| `npm test` | Rules, guards and services behave, incl. abuse cases (91 tests on 25 Dec 2026) | nothing |
+| `npm test` | Rules, guards and services behave, incl. abuse cases, and the API docs list exactly the routes that exist (94 tests on 25 Dec 2026) | nothing |
+| `npx @redocly/cli lint docs/api/openapi.yaml` | The API contract is valid OpenAPI (3 accepted warnings, see `docs/api/README.md`) | internet the first time |
 | `npm run lint` | Code style and the module border rules (screens can't import the server, etc.) | nothing |
 | `npm run typecheck` | Types line up across the whole app | nothing |
 | `npm run build` | The app builds for production | nothing |
