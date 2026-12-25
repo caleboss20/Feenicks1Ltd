@@ -7,6 +7,7 @@ import {
   rateLimitKeys,
   type AuthenticatedUser,
   type SecureRouteDependencies,
+  staffMayEnter,
 } from "./secureRoute";
 
 const SITE = "https://app.feenicks1.test";
@@ -418,5 +419,19 @@ describe("secureRoute: provider webhooks and big bodies", () => {
   it("still refuses a normal JSON body over 16 KB", async () => {
     const route = createSecureRoute(fakes())({ name: "small", auth: "none", input: z.object({ a: z.string() }), handle: async () => answerSuccess({}) });
     expect((await route(post({ a: "x".repeat(MAX_BODY_BYTES) }))).status).toBe(HTTP_STATUS.payloadTooLarge);
+  });
+});
+
+describe("staffMayEnter: the one rule for staff routes and staff pages", () => {
+  const on = { current: "aal2", next: "aal2" } as const;
+  it("lets in a reviewer with two-step on and done", () => {
+    expect(staffMayEnter(["kyc_reviewer"], on, ["kyc_reviewer", "admin"])).toBe(true);
+  });
+  it("refuses the wrong role, no role, or two-step not done or not on", () => {
+    expect(staffMayEnter(["support"], on, ["kyc_reviewer"])).toBe(false);
+    expect(staffMayEnter([], on, ["kyc_reviewer"])).toBe(false);
+    expect(staffMayEnter(["kyc_reviewer"], { current: "aal1", next: "aal2" }, ["kyc_reviewer"])).toBe(false);
+    expect(staffMayEnter(["kyc_reviewer"], { current: "aal1", next: "aal1" }, ["kyc_reviewer"])).toBe(false);
+    expect(staffMayEnter(["kyc_reviewer"], { current: null, next: null }, ["kyc_reviewer"])).toBe(false);
   });
 });

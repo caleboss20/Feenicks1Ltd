@@ -3,6 +3,7 @@ import "server-only";
 import { answerSuccess, COMMON_MESSAGES, ExpectedProblem, HTTP_STATUS } from "@/server/platform/http/apiAnswer";
 import { MAX_LARGE_BODY_BYTES, MAX_PHOTO_BYTES, type RateLimitRule } from "@/server/platform/http/secureRoute";
 import { secureRoute } from "@/server/platform/http/secureRouteLive";
+import { KYC_REVIEWERS } from "@/server/platform/http/staffPage";
 import * as schema from "./kyc.schema";
 import * as service from "./kyc.service";
 import * as verification from "./kyc.verification";
@@ -40,7 +41,8 @@ const LIMITS = {
   smileIdWebhook: { max: 300, perSeconds: MINUTE, by: "ip" },
 } as const satisfies Record<string, RateLimitRule>;
 
-const REVIEWERS = ["kyc_reviewer", "admin"] as const;
+/** Who may review ID checks: one list, shared with the staff pages. */
+const REVIEWERS = KYC_REVIEWERS;
 
 const factsOf = (requestId: string): service.RequestFacts => ({ requestId });
 

@@ -75,6 +75,20 @@ export const MAX_LARGE_BODY_BYTES = 4 * 1024 * 1024;
 /** Staff roles (docs/2-backend-architecture.md, 2.6), as stored in the staff_roles table. */
 export type StaffRole = "support" | "kyc_reviewer" | "finance_maker" | "finance_checker" | "admin";
 
+/**
+ * The one staff rule, shared by staff API routes and staff pages
+ * (staffPage.ts): the person holds one of the allowed roles AND has two-step
+ * turned on AND passed in this login. "If enrolled" isn't enough for staff.
+ */
+export function staffMayEnter(
+  roles: readonly StaffRole[],
+  level: { current: AssuranceLevel; next: AssuranceLevel },
+  allowed: readonly StaffRole[],
+): boolean {
+  const hasRole = roles.some((role) => allowed.includes(role));
+  return hasRole && level.current === "aal2" && level.next === "aal2";
+}
+
 /** A checked photo upload. */
 export type UploadedPhoto = {
   bytes: Uint8Array;
@@ -238,9 +252,7 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
         if (options.staff) {
           const level = await dependencies.assuranceLevel(user!.id);
           const roles = await dependencies.staffRoles(user!.id);
-          // Staff must have two-step ON and passed: "if enrolled" isn't enough for them.
-          const hasRole = roles.some((role) => options.staff!.includes(role));
-          if (!hasRole || level.current !== "aal2" || level.next !== "aal2") {
+          if (!staffMayEnter(roles, level, options.staff)) {
             throw new ExpectedProblem(HTTP_STATUS.forbidden, COMMON_MESSAGES.staffOnly);
           }
         }

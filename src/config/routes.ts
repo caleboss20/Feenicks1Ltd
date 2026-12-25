@@ -22,6 +22,10 @@ export const ROUTES = {
   kycProfile: "/kyc/profile",
   kycAllSet: "/kyc/all-set",
 
+  // Staff only (checked on the server; never linked from customer screens)
+  /** ID checks waiting for review. */
+  opsKyc: "/ops/kyc",
+
   // Account security
   createPin: "/security/create-pin",
 
@@ -111,6 +115,11 @@ export type AppRoute = (typeof ROUTES)[keyof typeof ROUTES];
 
 /** One transaction's details (receipt), e.g. 
  * `/transactions/SMP1182137`: from Transactions and Recent activity. */
+/** One ID check in the staff review page, e.g. /ops/kyc/<id>. */
+export function opsKycCheckHref(id: string): string {
+  return `${ROUTES.opsKyc}/${encodeURIComponent(id)}`;
+}
+
 export function transactionDetailsHref(id: string): string {
   return `${ROUTES.transactions}/${encodeURIComponent(id)}`;
 }

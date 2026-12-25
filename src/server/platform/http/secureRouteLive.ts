@@ -6,7 +6,7 @@ import { isTrustedDeviceFor, TRUSTED_DEVICE_COOKIE } from "@/server/platform/sec
 import { supabaseAsServer, supabaseAsUser } from "@/server/db/supabaseClients";
 import { takeRateLimitToken } from "@/server/platform/security/rateLimit";
 import { COMMON_MESSAGES, ExpectedProblem, HTTP_STATUS } from "./apiAnswer";
-import { createSecureRoute, type AssuranceLevel, type AuthenticatedUser, type StaffRole } from "./secureRoute";
+import { createSecureRoute, staffMayEnter, type AssuranceLevel, type AuthenticatedUser, type StaffRole } from "./secureRoute";
 
 /**
  * The real `secureRoute`, connected to Supabase. API routes import this one:
@@ -99,6 +99,22 @@ async function staffRoles(userId: string): Promise<StaffRole[]> {
   const { data, error } = await server.from("staff_roles").select("role").eq("user_id", userId);
   if (error || !data) return [];
   return data.map((row) => row.role).filter((role): role is StaffRole => STAFF_ROLES.includes(role));
+}
+
+/**
+ * For staff PAGES (staffPage.ts): true only if the visitor is logged in
+ * (confirmed with Supabase), holds one of the roles and passed two-step in
+ * this login. The same rule as staff API routes. Any error means false (fail closed).
+ */
+export async function isStaffWith(allowed: readonly StaffRole[]): Promise<boolean> {
+  try {
+    const user = await currentUser();
+    if (!user) return false;
+    const [level, roles] = await Promise.all([assuranceLevel(user.id), staffRoles(user.id)]);
+    return staffMayEnter(roles, level, allowed);
+  } catch {
+    return false;
+  }
 }
 
 function logUnexpectedError({ reference, route, error }: { reference: string; route: string; error: unknown }) {

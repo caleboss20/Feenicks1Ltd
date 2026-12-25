@@ -112,6 +112,17 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
   support tools and our logs, and shows only the plain message.
   `apiClient.test.ts` checks a reference never reaches the message.
 
+### A0j. Where to check who may open a staff page
+- **Problem:** the easy place for "staff only" is the shared layout of
+  `/ops`. But Next.js doesn't run a layout again when you move between pages,
+  and a layout doesn't stop the page inside it from running
+  (`node_modules/next/dist/docs/01-app/02-guides/authentication.md`, "Layouts
+  and auth checks"). A check there could be skipped.
+- **Fix:** every staff page calls `requireStaffPage(...)` at its top, and
+  answers 404 to anyone else. The API routes it calls check again anyway.
+  Screens may not import server code (ESLint), so staff pages got a narrow
+  exception: they may import only `staffPage.ts`, nothing else from the server.
+
 ### A1. A password-reset session could have skipped two-step
 - **Problem:** Supabase's reset code logs the person in. If that session went
   into the normal login cookie, anyone who could read the victim's email

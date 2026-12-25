@@ -37,6 +37,12 @@ route like `/api/ops/withdrawals/approve` himself.
   staff must have two-step on and passed. KYC review: never your own check,
   decided once (`review_kyc_submission`). 🔜 Money needs maker-checker (two
   different people, step 5).
+- ✅ Staff pages (`/ops/…`) check the visitor on the server in every page
+  (not the layout, which Next.js doesn't re-run between pages): reviewer
+  role and two-step done, or "not found" (404), so outsiders can't tell the
+  page exists. Staff pages and staff routes share one rule (`staffMayEnter`).
+  Staff pages may import only the door check (ESLint border rule). Roles are
+  given and removed only by `npm run staff:role`, which writes the audit log.
 - ✅ KYC: customers read only their own details, checks and risk profiles,
   never photo paths, the reviewer or staff notes; ID photos sit in private
   buckets with no user rules at all; staff see them through 60-second links.
@@ -301,6 +307,8 @@ through leaves money moved but not recorded.
 | A07 | Password reset can't become a login; logs out every device | `identity.service.ts` | code review; build log 23 Dec |
 | A09 | Audit log that can't be edited or deleted; secrets removed from details | `platform/audit/auditLog.ts`, migration 1 (trigger) | `auditLog.test.ts`; `check:rls` (users can't read or write it) |
 | A01 | Staff-only routes (roles + two-step) | `secureRoute.ts` option `staff`, `secureRouteLive.ts` `staffRoles` | `secureRoute.test.ts` (4 staff tests) |
+| A01 | Staff pages: same rule, checked in each page, 404 for anyone else; not linked, noindex, no-referrer | `staffPage.ts`, `src/app/ops/`, `staffMayEnter` | `secureRoute.test.ts` (staffMayEnter); logged out → 404 (curl); ESLint rule |
+| A09 | Staff roles given/removed with an audit line | `scripts/staff-role.mjs` | code review |
 | A01 | KYC tables: own rows, limited columns; private buckets; 60-second staff links | migration 4, `kyc.repository.ts` | `check:rls`: 32/32 online, incl. 17 KYC and storage checks |
 | A05 | Photo uploads checked after login, by size and real type | `secureRoute.ts` option `photo`, `imageCheck.ts` | `secureRoute.test.ts` (6 photo tests), `imageCheck.test.ts` |
 | A06 | Risk score and "photos done" worked out on the server; selfie compared with the stored ID photo | `kyc.rules.ts`, `kyc.service.ts` | `kyc.test.ts` |

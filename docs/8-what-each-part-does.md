@@ -150,6 +150,21 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
 - **Company:** staff can't quietly browse ID cards, and every decision can
   be explained to a regulator.
 
+### ✅ The staff review page (`/ops/kyc`)
+- **User (staff):** a plain, wide page for a laptop. The list of waiting
+  checks (no names or photos), then one check: the customer's name, date of
+  birth, gender and nationality next to the ID photos and the selfie. Approve,
+  or Reject with a reason the customer will read. Both ask "are you sure?".
+- **System:** every staff page checks the visitor on the server first
+  (`requireStaffPage` in `src/server/platform/http/staffPage.ts`): reviewer
+  role and two-step done, or the page answers "not found" (404), the same as
+  a page that doesn't exist. The API checks again on every call. One rule for
+  both (`staffMayEnter` in `secureRoute.ts`). Not linked from customer
+  screens, not listed by search engines, no-referrer so photo links don't leak.
+- **Company:** reviewers work in the same app, without a second system to
+  run. It can move to its own address (e.g. `ops.…`) later without rewriting.
+  Roles are given or removed with `npm run staff:role` (audited).
+
 ### ✅ (switched off) Automatic ID check with Smile ID (server side)
 - **User:** after agreeing, Smile ID's live camera takes the selfie inside our
   screen; they see "We're checking your ID" and carry on. (The screen part

@@ -82,6 +82,19 @@ once, only by a `kyc_reviewer` or `admin`, never your own.
 
 ## Making someone a reviewer (until the staff console exists)
 
+The person signs up in the app and turns on two-step (an authenticator app).
+Then, with the founder's yes:
+
+```bash
+npm run staff:role -- grant person@company.com kyc_reviewer
+npm run staff:role -- list            # who has which role, and two-step on/off
+npm run staff:role -- revoke person@company.com kyc_reviewer
+```
+
+Each grant and removal writes `ops.staff-role-granted` / `-revoked` in the
+audit log. They review at **`/ops/kyc`** (log in as usual, then open that
+address). The SQL below does the same by hand, without the audit line:
+
 In the Supabase dashboard, SQL editor (the person must have an account and
 turn on two-step with an authenticator app first):
 

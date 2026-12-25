@@ -7,6 +7,31 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: the staff review page (`/ops/kyc`)
+
+- **Why:** the review API existed, but there was no screen, so a real
+  customer's ID check would wait for ever. The founder asked for a staff page
+  in the same app and will be the first reviewer.
+- **What:** `/ops/kyc` (waiting checks, oldest first, no names or photos)
+  and `/ops/kyc/<id>` (details next to the ID photos and selfie; Approve, or
+  Reject with a reason for the customer; both confirm first). Plain and
+  wide, for a laptop, apart from the customer screens, which didn't change.
+  `npm run staff:role -- grant|revoke|list` gives and removes roles.
+- **OWASP:** A01 (every staff page checks role + two-step on the server and
+  answers 404 otherwise; the API checks again; one shared rule; never your
+  own check), A02 (noindex, not linked, not in robots.txt so the address
+  isn't advertised, no-referrer), A05 (React escapes text; reason and note
+  lengths checked by the server), A07 (staff need two-step on and done), A09
+  (opening and deciding were already audited; role changes now are too).
+- **Checks:** typecheck, lint (and the new rule refuses other server code in
+  staff pages), all tests pass, `next build` OK; logged out, `/ops/kyc` and
+  `/ops/kyc/<id>` answer 404 and the API 401.
+- **Not done yet:** a reviewer walking through it on the live project. That
+  needs the role given to the founder's account (two-step on first), with the
+  founder's yes.
+
+---
+
 ## 25 Dec 2026: privacy check 36/36, live-mode test of the new order, no codes on screen
 
 - **Privacy check online:** `npm run check:rls` (approved by the founder):

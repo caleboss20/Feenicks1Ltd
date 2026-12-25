@@ -16,6 +16,11 @@ const SERVER_CODE_FOR_SCREENS = {
   regex: "^@/server(/|$)",
   message: "Screens and components must not import server code. Call the feature's …Service.ts instead.",
 };
+// Staff pages (server components) may use ONE server file: the door check.
+const SERVER_CODE_EXCEPT_STAFF_DOOR = {
+  regex: "^@/server(?!/platform/http/staffPage$)(/|$)",
+  message: "Staff pages may import only @/server/platform/http/staffPage (the door check). Data comes through the feature's …Service.ts.",
+};
 const MODULE_BACK_DOOR = {
   regex: "^@/server/modules/[^/]+/.+",
   message: "Use the module's front door: import from \"@/server/modules/<name>\" (its index.ts) only.",
@@ -30,8 +35,12 @@ const eslintConfig = defineConfig([
   ...nextTs,
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/server/**", "src/app/api/**", "src/proxy.ts", "src/instrumentation.ts"],
+    ignores: ["src/server/**", "src/app/api/**", "src/app/ops/**/page.tsx", "src/proxy.ts", "src/instrumentation.ts"],
     rules: { "no-restricted-imports": ["error", { patterns: [SERVER_CODE_FOR_SCREENS] }] },
+  },
+  {
+    files: ["src/app/ops/**/page.tsx"],
+    rules: { "no-restricted-imports": ["error", { patterns: [SERVER_CODE_EXCEPT_STAFF_DOOR] }] },
   },
   {
     files: ["src/server/**/*.ts", "src/app/api/**/*.ts"],
