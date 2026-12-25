@@ -528,8 +528,10 @@ with no values.
 
 ## 2.15 Errors, logs and monitoring
 
-- Every unexpected error is logged with a **reference number**, and the user
-  sees "Something went wrong (ref ABC123)", which they can quote to support.
+- Every unexpected error is logged with a **reference number**. The user sees
+  only "Something went wrong. Please try again in a moment.", never a code
+  (founder, 25 Dec 2026). The reference stays in the answer for support tools
+  and in our logs (`ApiFailure.reference` in `src/lib/apiClient.ts`).
 - Logs never contain passwords, PINs, codes, full card or ID numbers.
 - A monitoring tool (e.g. Sentry) alerts us when a route keeps failing.
 

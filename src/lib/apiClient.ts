@@ -11,7 +11,17 @@
  */
 
 /** `field`: the form field the problem is about (e.g. "phone"), when the server says so. */
-export type ApiFailure = { ok: false; message: string; field?: string };
+export type ApiFailure = {
+  ok: false;
+  /** Plain words for the customer. Never a code or a reference. */
+  message: string;
+  field?: string;
+  /**
+   * The server's reference for an unexpected error (e.g. "7K2M9QXA"), kept for
+   * support tools and logs. Never shown on a screen: a customer shouldn't see codes.
+   */
+  reference?: string;
+};
 export type ApiResult<Data extends object = object> = ({ ok: true } & Data) | ApiFailure;
 
 const SOMETHING_WENT_WRONG: ApiFailure = { ok: false, message: "Something went wrong. Please try again in a moment." };
@@ -60,13 +70,15 @@ async function callApi<Data extends object>(path: string, init: RequestInit): Pr
     if (answer && typeof answer === "object" && "ok" in answer) {
       if (answer.ok === true) return answer as ApiResult<Data>;
       if (answer.ok === false && "message" in answer && typeof answer.message === "string") {
-        // An unexpected error carries a reference the user can quote to support (docs part 2, 2.15).
+        // An unexpected error carries a reference for support and our logs
+        // (docs part 2, 2.15). It is kept, but never added to the message on screen.
         const reference = "reference" in answer && typeof answer.reference === "string" ? answer.reference : null;
         const field = "field" in answer && typeof answer.field === "string" ? answer.field : undefined;
         return {
           ok: false,
-          message: reference ? `${answer.message} (ref ${reference})` : answer.message,
+          message: answer.message,
           ...(field ? { field } : {}),
+          ...(reference ? { reference } : {}),
         };
       }
     }

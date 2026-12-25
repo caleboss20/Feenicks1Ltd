@@ -7,6 +7,33 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: privacy check 36/36, live-mode test of the new order, no codes on screen
+
+- **Privacy check online:** `npm run check:rls` (approved by the founder):
+  **36 of 36 passed**, including the 4 new Smile ID checks (customers can't
+  read the verdict, the camera session or Smile ID's messages, or write a fake
+  one). Its test users were deleted.
+- **Live mode (demo off, the real server and Supabase):** a throwaway test
+  user (made with the admin key, email already confirmed, step "goals") went
+  through goals → Fill Your Profile → Verify your identity → Ghana Card front
+  and back → selfie → "You're all set, Kwesi!" (still shown after a refresh,
+  name and gender from `/api/me`). The database showed step `create-pin` and
+  the ID check `pending-review`. On the way, jumping ahead was refused:
+  `PUT /api/kyc/residency` before the profile → 403, `POST /api/security/pin`
+  before the ID check → 403. Afterwards the user, its photos and rows were
+  deleted (0 left; its audit lines stay, as the audit log can't be edited).
+  Not covered: the real sign-up email (the email sender, decision 16, isn't
+  set up), the PIN and two-step steps (unchanged by the reorder).
+- **No codes on screen (founder: showing "(ref 4K4QHJPW)" to a customer is
+  very bad):** the app no longer adds the error reference to messages; it is
+  kept for support tools and logs (part 6, A0i).
+- **OWASP:** A01 (order enforced by the server, proved live), A09/A10 (errors
+  still logged with their reference; failures stay closed: the two log-ins
+  during a network drop were refused, not let through).
+- **Checks:** typecheck, lint, all tests pass (new `apiClient.test.ts`).
+
+---
+
 ## 25 Dec 2026: "Fill Your Profile" before the ID check (decision 19, migration 7)
 
 - **What:** the founder approved the reorder ("lets build the reorder well

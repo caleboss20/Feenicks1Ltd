@@ -173,8 +173,8 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
 - **System:** in order: same site only (stops fake-site requests; provider
   webhooks check a signature instead), JSON under 16 KB checked by a schema
   (bigger only where a route says so, read after the login checks), logged in, two-step, recent PIN if asked, rate
-  limit, then the work. Any surprise error becomes "Something went wrong
-  (ref …)", never a success. Answers are never cached.
+  limit, then the work. Any surprise error becomes "Something went wrong.
+  Please try again in a moment.", never a success, and never a code on screen. Answers are never cached.
 - **Company:** a new developer can't forget a check: they get them all by
   using one function. Each error has a reference that support can look up.
 

@@ -44,7 +44,9 @@ Vercel address online). Every path starts with `/api/`.
 - `message` is plain English, safe to show as it is. It never holds database
   errors, stack traces or keys.
 - `reference` appears only on **500** errors. Search the server logs for it
-  to see what really happened.
+  to see what really happened. **Never show it on a screen** (founder, 25 Dec
+  2026): `apiClient.ts` keeps it on the failure as `reference`, for support
+  tools, and shows only `message`.
 - `field` appears when the problem is one form field (today: `phone` on
   `PUT /api/profile`), so the screen can show it under that field.
 - Every answer has `Cache-Control: no-store` (no copies kept by browsers or

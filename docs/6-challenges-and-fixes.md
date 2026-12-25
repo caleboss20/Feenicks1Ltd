@@ -104,6 +104,14 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
   memory, which a refresh clears (fine when it came right after the
   profile). It now falls back to the account (`GET /api/me` gains `gender`).
 
+### A0i. Customers saw error codes ("… (ref 4K4QHJPW)")
+- **Problem:** the app added the server's error reference to the message on
+  screen. The founder: showing it to a customer is very bad (it looks broken
+  and means nothing to them).
+- **Fix:** `apiClient.ts` keeps the reference on the failure (`reference`) for
+  support tools and our logs, and shows only the plain message.
+  `apiClient.test.ts` checks a reference never reaches the message.
+
 ### A1. A password-reset session could have skipped two-step
 - **Problem:** Supabase's reset code logs the person in. If that session went
   into the normal login cookie, anyone who could read the victim's email
@@ -286,6 +294,11 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 - **Lesson:** after a failure, check what actually happened before trying
   again: the first push said "Everything up-to-date" even though nothing had
   arrived.
+- **Seen again (25 Dec 2026, live-mode test):** two log-ins failed with
+  "Rate limit check failed: fetch failed" (our server couldn't reach
+  Supabase for about 10 seconds). The server failed closed (no log-in) as
+  designed; the next try worked. Scripts that call Supabase retry up to 3
+  times.
 
 ### C3. vitest 5 refused `@types/node` 20
 - **Problem:** `ERESOLVE` when installing vitest.

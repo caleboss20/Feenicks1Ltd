@@ -36,7 +36,8 @@ import {
  *                     (option `maxBodyBytes` above 16 KB) is also read only now
  *   9. Do the work    the route's own `handle` function
  *  10. Errors         expected problems → their plain message; anything else →
- *                     "Something went wrong (ref K7Q2M9XD)", details only in our logs
+ *                     "Something went wrong" (reference K7Q2M9XD in the answer, not on
+ *                     screen), details only in our logs
  *
  * Secure by default: a new route that forgets to ask still gets the two-step
  * check, because the safe choice is the one you get without writing anything.

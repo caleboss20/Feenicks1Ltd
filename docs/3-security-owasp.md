@@ -49,8 +49,9 @@ route like `/api/ops/withdrawals/approve` himself.
 - ✅ Tests that try to read another user's data and must fail.
   `npm run check:rls` (no Docker): two throwaway users log in with the public
   key and try forbidden things; **32 of 32 passed** on the online project
-  (25 Dec 2026, incl. KYC tables and ID photo storage). 4 more for Smile ID
-  (36 in all) were added with migration 6 and are not run yet. The pgTAP version, which needs Docker, is not run yet:
+  (25 Dec 2026, incl. KYC tables and ID photo storage). With the 4 Smile ID
+  checks of migration 6: **36 of 36 passed** online (25 Dec 2026, after
+  migration 7). The pgTAP version, which needs Docker, is not run yet:
   `supabase/tests/identity_rls.test.sql` (Kofi can't read Ama's rows, can't
   read any PIN hash, can't change his own step or PIN tries). Run with
   `npx supabase test db --remote`.
@@ -231,7 +232,8 @@ through leaves money moved but not recorded.
 
 **What stops it:**
 - ✅ **Fail closed:** when unsure, the answer is no. `secureRoute` turns any
-  unexpected error into "Something went wrong (ref …)", never a success; a
+  unexpected error into "Something went wrong" (its reference only in our
+  logs and the answer, never on screen), never a success; a
   rate-limit counter that can't be reached refuses the try. 🔜 A payment
   timeout is never "paid".
 - 🔜 Database transactions: all of a money change happens or none of it.
@@ -273,7 +275,7 @@ through leaves money moved but not recorded.
                     5. PIN in last 5 min?     (only routes with recentPin)  A07
                     6. rate limit             (rate_limit_hit, fails closed) A07/A10
                     7. handle()               the module's service
-                    8. any error → "Something went wrong (ref …)", no-store A10/A02
+                    8. any error → "Something went wrong" + logged reference, no-store A10/A02
                ─▶ module service           rules, then repository (RLS), then writeAudit()  A01/A09
                ─▶ Postgres                 RLS + column rights + server-only functions     A01
 ```
@@ -302,8 +304,8 @@ through leaves money moved but not recorded.
 | A01 | KYC tables: own rows, limited columns; private buckets; 60-second staff links | migration 4, `kyc.repository.ts` | `check:rls`: 32/32 online, incl. 17 KYC and storage checks |
 | A05 | Photo uploads checked after login, by size and real type | `secureRoute.ts` option `photo`, `imageCheck.ts` | `secureRoute.test.ts` (6 photo tests), `imageCheck.test.ts` |
 | A06 | Risk score and "photos done" worked out on the server; selfie compared with the stored ID photo | `kyc.rules.ts`, `kyc.service.ts` | `kyc.test.ts` |
-| A01 | The KYC step order (profile before the ID check) enforced by the server and the database; part-way sign-ups can't skip a step | `accountProgress.ts`, `kyc.rules.ts`, migration 7 | `accountProgress.test.ts` (order matches the migration; nobody moves past an undone step), `kyc.test.ts`; demo checked in the browser |
-| A01 | Smile ID data server-only; camera session single-use and tied to the customer's check | migration 6, `kyc.verification.ts`, `kyc.repository.ts` `claimProviderSession` | `check:rls` (4 new checks, to run); code review |
+| A01 | The KYC step order (profile before the ID check) enforced by the server and the database; part-way sign-ups can't skip a step | `accountProgress.ts`, `kyc.rules.ts`, migration 7 | `accountProgress.test.ts` (order matches the migration; nobody moves past an undone step), `kyc.test.ts`; demo and live mode checked in the browser (live: jumping to the ID check or the PIN early → 403) |
+| A01 | Smile ID data server-only; camera session single-use and tied to the customer's check | migration 6, `kyc.verification.ts`, `kyc.repository.ts` `claimProviderSession` | `check:rls` 36/36 online (25 Dec 2026); code review |
 | A02 | Smile ID switched on only with complete, safe settings (https callback, production refuses the sandbox); API key server-only | `serverConfig.ts` `parseSmileId` | `serverConfig.test.ts` (4 Smile ID tests) |
 | A05 | Captured selfie package: exact fields and headers only, sizes, hex seal, 6–8 frames; big body read after login | `kyc.schema.ts` `capturedJobInput`, `secureRoute.ts` option `maxBodyBytes` | `kyc.smileid.test.ts`, `secureRoute.test.ts` (6 tests) |
 | A06 | Live camera only with Smile ID on; facts bound into the token on the server | `kyc.service.ts` `addSelfie`, `kyc.smileid.ts` `mintSessionToken` | `kyc.smileid.test.ts` |
