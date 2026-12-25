@@ -35,7 +35,7 @@ import { FormErrorMessage } from "@/components/ui/FormErrorMessage";
 import { TextField } from "@/components/ui/TextField";
 import { ROUTES } from "@/config/routes";
 import { useCurrentAccount } from "@/features/auth/useCurrentAccount";
-import { saveProfile } from "./kycService";
+import { saveProfile, screenAfterProfile } from "./kycService";
 import { ProfilePhotoPicker } from "./ProfilePhotoPicker";
 import { useKycStore } from "./useKycStore";
 import {
@@ -46,9 +46,6 @@ import {
   type ProfileInput,
   type ProfileValues,
 } from "./profileValidation";
-
-/** Where "Continue" leads: the "You're all set" celebration. */
-const NEXT_SCREEN = ROUTES.kycAllSet;
 
 export function FillProfileScreen() {
   const router = useRouter();
@@ -89,14 +86,15 @@ export function FillProfileScreen() {
     }
     saveProfileInStore(values);
     setIsRedirecting(true);
-    router.push(NEXT_SCREEN);
+    // Next: the ID check (or, if it was already sent, "You're all set").
+    router.push(screenAfterProfile());
   };
 
   return (
     <StepScreenLayout
       title="Fill Your Profile"
       subtitle="You can always change these details later."
-      backHref={ROUTES.kycSelfie}
+      backHref={ROUTES.kycInvestmentGoals}
       // Wider on desktop so the fields can sit in two columns and the whole
       // form fits on one laptop screen.
       wide

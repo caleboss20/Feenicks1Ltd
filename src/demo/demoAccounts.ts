@@ -14,7 +14,7 @@
  * PBKDF2 hash (browser Web Crypto), so nothing readable sits in localStorage.
  */
 
-import { isStepAfter, type AccountStep } from "@/features/auth/accountProgress";
+import { isStepAfter, stepInNewOrder, type AccountStep } from "@/features/auth/accountProgress";
 import type { InvestorSegment } from "@/features/investor-profile/investorSegments";
 import type { RiskLevel } from "@/features/investor-profile/riskProfileQuestions";
 import type { AppNotification } from "@/features/notifications/notificationModel";
@@ -41,6 +41,8 @@ export type DemoAccount = {
   password: SecretHash;
   step: AccountStep;
   fullName?: string;
+  /** When the ID and selfie were sent (demo), so the profile knows what comes next. */
+  idCheckSentAt?: string;
   /** Chosen on Edit profile: lowercase, without the "@" (unique across accounts). */
   username?: string;
   gender?: "male" | "female";
@@ -152,7 +154,13 @@ const local = () => (typeof window === "undefined" ? undefined : window.localSto
 const session = () => (typeof window === "undefined" ? undefined : window.sessionStorage);
 
 function readAccounts(): Record<string, DemoAccount> {
-  return readJson<Record<string, DemoAccount>>(local(), ACCOUNTS_KEY) ?? {};
+  const accounts = readJson<Record<string, DemoAccount>>(local(), ACCOUNTS_KEY) ?? {};
+  // Accounts saved before the profile moved ahead of the ID check (decision 19):
+  // someone waiting at the ID check without a profile does the profile first.
+  for (const account of Object.values(accounts)) {
+    account.step = stepInNewOrder(account.step, Boolean(account.fullName));
+  }
+  return accounts;
 }
 
 /** Every account on this device (demo: e.g. to find who owns an invite code). */
@@ -232,6 +240,7 @@ export function updateAccount(
     Pick<
       DemoAccount,
       | "fullName"
+      | "idCheckSentAt"
       | "username"
       | "gender"
       | "phone"

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * KYC finish: "You're all set" celebration, between the profile and the PIN.
+ * KYC finish: "You're all set" celebration, between the selfie and the PIN.
  *
  *   ┌────────────────────────────┐
  *   │ [ photo: woman or man,     │  ← chosen by the gender on the profile
@@ -30,6 +30,7 @@ import { AnimatedCheck } from "@/components/ui/AnimatedCheck";
 import { Button } from "@/components/ui/Button";
 import { Confetti } from "@/components/ui/Confetti";
 import { ROUTES } from "@/config/routes";
+import { useCurrentAccount } from "@/features/auth/useCurrentAccount";
 import { IDENTITY_DOCUMENTS } from "./identityDocuments";
 import { useKycStore } from "./useKycStore";
 
@@ -57,14 +58,23 @@ const PHOTOS = {
 
 export function AllSetScreen() {
   const router = useRouter();
-  const profile = useKycStore((s) => s.profile);
+  const savedProfile = useKycStore((s) => s.profile);
   const document = useKycStore((s) => s.identityDocument);
+  const current = useCurrentAccount();
   const [isContinuing, setIsContinuing] = useState(false);
 
-  // Only reachable after the profile is filled in (e.g. not after a refresh).
+  // The profile now comes before the ID check (decision 19), so after a refresh
+  // or a new log-in it is read from the account instead of this screen's memory.
+  const account = current.status === "signed-in" ? current.account : null;
+  const fullName = savedProfile?.fullName ?? account?.fullName ?? null;
+  const gender = savedProfile?.gender ?? account?.gender ?? null;
+  const profile = fullName && gender ? { fullName, gender } : null;
+
+  // Only reachable once the profile is filled in.
+  const hasProfile = profile !== null;
   useEffect(() => {
-    if (!profile) router.replace(ROUTES.kycProfile);
-  }, [profile, router]);
+    if (current.status !== "loading" && !hasProfile) router.replace(ROUTES.kycProfile);
+  }, [current.status, hasProfile, router]);
 
   if (!profile) return null;
 

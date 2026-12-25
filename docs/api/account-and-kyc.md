@@ -16,11 +16,17 @@ The server keeps each account's step and opens each door only once the
 account has reached it (`403` "Please finish the earlier steps first." otherwise).
 
 ```
-verify-email → kyc-investment-goals → kyc-verify-identity → kyc-profile → create-pin → two-factor → complete
-                 PUT goals              PUT residency          PUT profile    POST pin     POST setup-complete
-                                        POST id-document ×1–2
-                                        POST selfie
+verify-email → kyc-investment-goals → kyc-profile → kyc-verify-identity → create-pin → two-factor → complete
+                 PUT goals              PUT profile   PUT residency          POST pin     POST setup-complete
+                                                      POST id-document ×1–2
+                                                      POST selfie (or Smile ID)
 ```
+
+The profile comes **before** the ID check (decision 19): Smile ID needs the
+name when the selfie is sent. Someone who sent their ID before this change
+(they were waiting at `kyc-profile`) goes from the profile straight to
+`create-pin`; someone who was waiting at the ID check without a profile was
+moved back to `kyc-profile` by migration 7.
 
 After `complete`: `POST /api/investor-profile`, `POST /api/me/onboarding-finished`.
 Going back is fine: a route also works at any later step.
@@ -30,13 +36,13 @@ Going back is fine: a route also works at any later step.
 | Method and path | Step from | Rate limit | Answer |
 |---|---|---|---|
 | `GET /api/me` | any | 120/min | `200 { account }` |
-| `PUT /api/kyc/investment-goals` | `kyc-investment-goals` | 20/hour | `200 {}` → step `kyc-verify-identity` |
+| `PUT /api/kyc/investment-goals` | `kyc-investment-goals` | 20/hour | `200 {}` → step `kyc-profile` |
+| `PUT /api/profile` (photo optional) | `kyc-profile` | 10/15 min | `200 {}` → step `kyc-verify-identity` (or `create-pin` if the ID was already sent) |
 | `PUT /api/kyc/residency` | `kyc-verify-identity` | 20/hour | `200 {}` |
 | `POST /api/kyc/id-document` (photo) | `kyc-verify-identity` | 20/hour | `200 {}` |
-| `POST /api/kyc/selfie` (photo) | `kyc-verify-identity` | 10/hour | `200 {}` → step `kyc-profile` (staff review only) |
+| `POST /api/kyc/selfie` (photo) | `kyc-verify-identity` | 10/hour | `200 {}` → step `create-pin` (staff review only) |
 | `POST /api/kyc/smile-id/session` | `kyc-verify-identity` | 6/hour | `200 { session }` (Smile ID only) |
-| `POST /api/kyc/smile-id/job` (up to 4 MB) | `kyc-verify-identity` | 6/hour | `202 {}` → step `kyc-profile` (Smile ID only) |
-| `PUT /api/profile` (photo optional) | `kyc-profile` | 10/15 min | `200 {}` → step `create-pin` |
+| `POST /api/kyc/smile-id/job` (up to 4 MB) | `kyc-verify-identity` | 6/hour | `202 {}` → step `create-pin` (Smile ID only) |
 | `POST /api/account/setup-complete` | `two-factor` | 10/min | `200 {}` → step `complete` |
 | `POST /api/investor-profile` | `complete` | 10/hour | `200 { level, score }` |
 | `POST /api/me/onboarding-finished` | `complete` | 30/min | `200 {}` |
@@ -59,6 +65,7 @@ paths). The app calls it after every step (`refreshCurrentAccount`).
     "twoFactorMethod": "authenticator-app",
     "pinEnteredAt": 1798190000000,
     "fullName": "Ama Mensah",
+    "gender": "female",
     "phone": "241234567",
     "avatarUrl": "https://<project>.supabase.co/storage/v1/object/sign/avatars/…",
     "riskLevel": "moderate",
@@ -132,7 +139,7 @@ Audit: `kyc.id-photo-added` (never the photo itself).
 ### 3. `POST /api/kyc/selfie` (photo upload)
 `multipart/form-data` with `source` (`camera` or `upload`) and `photo`. Every
 side must be in first. The check is then **sent for review**, and the account
-moves to `kyc-profile`. The server compares the selfie with the ID photo it
+moves to `create-pin`. The server compares the selfie with the ID photo it
 stored itself; the phone never sends the ID photo for this.
 
 | Status | Message |
@@ -188,7 +195,7 @@ changes daily.
 The server checks the package's `smileid-token` is the one it made for this
 check and uses the session up (once), keeps the selfie for the reviewer,
 and forwards the package unchanged. Answer `202 {}`; the account moves to
-`kyc-profile`. Audit: `kyc.submitted` (or `kyc.provider-refused`).
+`create-pin`. Audit: `kyc.submitted` (or `kyc.provider-refused`).
 
 | Status | Message |
 |---|---|
@@ -212,7 +219,7 @@ and forwards the package unchanged. Answer `202 {}`; the account moves to
 
 | Status | Message |
 |---|---|
-| `200` | Saved; step → `create-pin` |
+| `200` | Saved; step → `kyc-verify-identity` (or `create-pin` if the ID check was already sent) |
 | `400` | "Some details aren't right. …" |
 | `409` | `{ "message": "This number is already registered to another account. Use a different number.", "field": "phone" }` |
 | `415` | "Please choose a JPEG picture." |

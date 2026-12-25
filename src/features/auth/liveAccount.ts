@@ -31,6 +31,7 @@ type MeAnswer = {
     /** When the PIN was entered (ms), or null while locked. */
     pinEnteredAt: number | null;
     fullName: string | null;
+    gender: "male" | "female" | null;
     phone: string | null;
     /** A link to the private picture that works for an hour. */
     avatarUrl: string | null;
@@ -57,6 +58,7 @@ function toCurrentAccount(answer: MeAnswer["account"]): CurrentAccount {
     email: answer.email ?? "",
     fullName: answer.fullName ?? null,
     firstName: answer.fullName?.split(/\s+/)[0] ?? null,
+    gender: answer.gender === "male" || answer.gender === "female" ? answer.gender : null,
     username: null,
     phone: answer.phone ?? null,
     avatarUrl: answer.avatarUrl ?? null,

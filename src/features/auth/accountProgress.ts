@@ -7,20 +7,24 @@ import { ROUTES } from "@/config/routes";
  *
  *   verify-email          signed up, email not verified yet
  *   kyc-investment-goals  email verified → "Why are you investing?"
- *   kyc-verify-identity   goals done → ID document + selfie
- *   kyc-profile           ID and selfie accepted → "Fill Your Profile"
- *   create-pin            profile saved → create the security PIN
+ *   kyc-profile           goals done → "Fill Your Profile"
+ *   kyc-verify-identity   profile saved → ID document + selfie
+ *   create-pin            ID and selfie sent → create the security PIN
  *   two-factor            PIN set → choose 2FA (or skip)
  *   complete              all done → enter PIN on each log-in, then the dashboard
  *
  * Steps only move forward. Going back to an earlier screen never moves
  * the account backwards.
+ *
+ * The profile comes before the ID check (decision 19, 25 Dec 2026): Smile ID
+ * needs the customer's name when the selfie is sent. The database keeps the
+ * same order (account_step_position, migration 7).
  */
 export const ACCOUNT_STEPS = [
   "verify-email",
   "kyc-investment-goals",
-  "kyc-verify-identity",
   "kyc-profile",
+  "kyc-verify-identity",
   "create-pin",
   "two-factor",
   "complete",
@@ -55,6 +59,24 @@ const STEP_ROUTES: Record<AccountStep, string> = {
  * Later log-ins go Enter PIN → dashboard.
  */
 export const FIRST_SCREEN_AFTER_REGISTRATION = ROUTES.startInvesting;
+
+/**
+ * Where "Fill Your Profile" leads. Normally the ID check. Someone who sent
+ * their ID and selfie before the order changed (they were waiting at the
+ * profile) goes straight on to the PIN.
+ */
+export function stepAfterProfile(idCheckAlreadySent: boolean): AccountStep {
+  return idCheckAlreadySent ? "create-pin" : "kyc-verify-identity";
+}
+
+/**
+ * A step saved before the order changed, read in the new order. Someone
+ * waiting at the ID check without a profile goes to the profile first, so
+ * nobody skips it (the database did the same in migration 7).
+ */
+export function stepInNewOrder(step: AccountStep, hasProfile: boolean): AccountStep {
+  return step === "kyc-verify-identity" && !hasProfile ? "kyc-profile" : step;
+}
 
 /** Where to send a user right after logging in. */
 export function getRouteForStep(step: AccountStep): string {

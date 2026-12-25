@@ -32,7 +32,8 @@ import {
  *   2. sendCapturedSelfie: Smile ID's camera hands back a sealed package
  *      (selfie + liveness frames). We check it belongs to the session we
  *      opened, use the session up (once), keep the selfie for the reviewer and
- *      forward the package to Smile ID unchanged. The check then waits.
+ *      forward the package to Smile ID unchanged. The check then waits and the
+ *      customer goes on to the PIN.
  *   3. receiveSmileIdResult: Smile ID tells our webhook a job is done. We check
  *      its signature, then ASK Smile ID for the verdict (the signature doesn't
  *      cover the message), keep it once, and show it to the reviewer.
@@ -138,7 +139,7 @@ export async function sendCapturedSelfie(userId: string, job: CapturedJob, facts
   if (!(await repository.sendForReview(open.id, path, "camera"))) {
     throw new ExpectedProblem(HTTP_STATUS.conflict, KYC_MESSAGES.alreadyChecking);
   }
-  await advanceAccountStep(userId, "kyc-profile");
+  await advanceAccountStep(userId, "create-pin");
   await writeAudit({
     action: "kyc.submitted",
     actor: { type: "user", id: userId },

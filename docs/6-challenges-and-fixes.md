@@ -86,6 +86,24 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 - **Fix:** we keep a short summary only (job id, status, reason, risk level,
   name, date of birth, document type, country, expiry). No images, no links.
 
+### A0h. Changing the step order with people part-way through sign-up
+- **Problem:** moving "Fill Your Profile" before the ID check (decision 19)
+  changes what a saved step means. Someone waiting at the ID check had no
+  profile yet: in the new order their step is *after* the profile, so they
+  would have skipped it. Someone waiting at the profile had already sent
+  their ID: the new "profile → ID check" would make them redo it.
+- **Fix:** migration 7 moves everyone at the ID check without a saved name
+  back to the profile (a one-off; steps still only move forward). Saving the
+  profile goes to the ID check, or straight to the PIN when an ID check was
+  already sent (`stepAfterProfile`). Demo accounts saved in a browser get
+  the same treatment when read (`stepInNewOrder`). Tested in the browser
+  (demo) and in `accountProgress.test.ts`, which also checks the order in
+  the database file matches the app's list. Nobody can skip a step; the
+  worst case is redoing one.
+- **Also:** "You're all set" read the name and gender only from the screen's
+  memory, which a refresh clears (fine when it came right after the
+  profile). It now falls back to the account (`GET /api/me` gains `gender`).
+
 ### A1. A password-reset session could have skipped two-step
 - **Problem:** Supabase's reset code logs the person in. If that session went
   into the normal login cookie, anyone who could read the victim's email

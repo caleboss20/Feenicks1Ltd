@@ -117,6 +117,17 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
   before taking money. Today a person on staff decides; a KYC provider plugs
   in later without changing anything else.
 
+### ✅ The order of the KYC steps (profile before the ID check)
+- **User:** why investing → Fill Your Profile → Verify your identity (ID
+  photos, selfie) → You're all set → PIN → two-step. The screens look the
+  same as before; only the order changed.
+- **System:** the order lives in `accountProgress.ts` and, the same, in the
+  database (`account_step_position`, migration 7); the server opens each
+  step only after the one before. People part-way through when it changed
+  land on a sensible screen and never skip a step.
+- **Company:** Smile ID gets the customer's name with the selfie, so it can
+  match the name on the card (decision 19).
+
 ### ✅ "Fill Your Profile" (one phone number per account)
 - **User:** their name, phone and picture appear in the app.
 - **System:** the same rules as the screen, checked again on the server;

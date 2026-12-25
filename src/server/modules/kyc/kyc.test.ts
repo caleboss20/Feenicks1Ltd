@@ -20,10 +20,13 @@ describe("which step allows what", () => {
   it("opens each KYC step only once the one before is done", () => {
     expect(mayChooseGoalsAt("verify-email")).toBe(false);
     expect(mayChooseGoalsAt("kyc-investment-goals")).toBe(true);
-    expect(mayVerifyIdentityAt("kyc-investment-goals")).toBe(false);
-    expect(mayVerifyIdentityAt("kyc-verify-identity")).toBe(true);
-    expect(mayFillProfileAt("kyc-verify-identity")).toBe(false);
+    // Profile before the ID check (decision 19): Smile ID needs the name.
+    expect(mayFillProfileAt("kyc-investment-goals")).toBe(false);
+    expect(mayFillProfileAt("kyc-profile")).toBe(true);
     expect(mayFillProfileAt("create-pin")).toBe(true);
+    expect(mayVerifyIdentityAt("kyc-investment-goals")).toBe(false);
+    expect(mayVerifyIdentityAt("kyc-profile")).toBe(false);
+    expect(mayVerifyIdentityAt("kyc-verify-identity")).toBe(true);
     expect(mayStartInvestingAt("two-factor")).toBe(false);
     expect(mayStartInvestingAt("complete")).toBe(true);
   });

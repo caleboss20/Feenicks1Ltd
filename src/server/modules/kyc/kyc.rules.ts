@@ -27,9 +27,9 @@ export function hasReached(current: AccountStep, step: AccountStep): boolean {
 
 /** "Why are you investing?" once the email is verified. */
 export const mayChooseGoalsAt = (step: AccountStep) => hasReached(step, "kyc-investment-goals");
-/** The ID check once the goals are saved (or skipped). */
+/** The ID check once the profile is saved (decision 19: Smile ID needs the name). */
 export const mayVerifyIdentityAt = (step: AccountStep) => hasReached(step, "kyc-verify-identity");
-/** "Fill Your Profile" once the ID and selfie are sent. */
+/** "Fill Your Profile" once the goals are saved (or skipped). */
 export const mayFillProfileAt = (step: AccountStep) => hasReached(step, "kyc-profile");
 /** The investor profile and "onboarding finished" after registration. */
 export const mayStartInvestingAt = (step: AccountStep) => step === "complete";

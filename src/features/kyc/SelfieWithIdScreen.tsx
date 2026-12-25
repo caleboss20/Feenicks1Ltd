@@ -37,8 +37,8 @@ import { verifySelfieMatch } from "./kycService";
 import { SelfieFrame, type MatchStage } from "./SelfieFrame";
 import { useKycStore } from "./useKycStore";
 
-/** Where "Submit" leads: filling in the profile. */
-const NEXT_SCREEN = ROUTES.kycProfile;
+/** Where "Submit" leads: "You're all set" (the profile is already filled in, decision 19). */
+const NEXT_SCREEN = ROUTES.kycAllSet;
 
 /** Largest selfie we accept when uploaded instead of taken live. */
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;

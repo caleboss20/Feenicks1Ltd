@@ -122,6 +122,7 @@ export async function markOnboardingFinished(userId: string): Promise<void> {
 
 export type MyDetails = {
   fullName: string | null;
+  gender: "male" | "female" | null;
   phone: string | null;
   avatarPath: string | null;
   onboardingFinished: boolean;
@@ -134,7 +135,7 @@ export async function readMyDetails(asUser: SupabaseClient, userId: string): Pro
   const [details, risk] = await Promise.all([
     asUser
       .from("customer_details")
-      .select("full_name, phone, avatar_path, onboarding_finished_at")
+      .select("full_name, gender, phone, avatar_path, onboarding_finished_at")
       .eq("user_id", userId)
       .maybeSingle(),
     asUser
@@ -149,6 +150,7 @@ export async function readMyDetails(asUser: SupabaseClient, userId: string): Pro
   if (risk.error) fail("Reading the risk profile", risk.error);
   return {
     fullName: details.data?.full_name ?? null,
+    gender: details.data?.gender ?? null,
     phone: details.data?.phone ?? null,
     avatarPath: details.data?.avatar_path ?? null,
     onboardingFinished: Boolean(details.data?.onboarding_finished_at),

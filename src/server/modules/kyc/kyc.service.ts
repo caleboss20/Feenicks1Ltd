@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { AccountStep } from "@/features/auth/accountProgress";
+import { stepAfterProfile, type AccountStep } from "@/features/auth/accountProgress";
 import type { InvestmentGoalId } from "@/features/kyc/investmentGoals";
 import { getAcceptedDocuments, type IdentityDocumentId } from "@/features/kyc/identityDocuments";
 import type { ProfileValues } from "@/features/kyc/profileValidation";
@@ -74,7 +74,7 @@ const asUser = (userId: string) => ({ type: "user" as const, id: userId });
 export async function saveInvestmentGoals(userId: string, goals: InvestmentGoalId[], facts: RequestFacts) {
   await requireStep(userId, mayChooseGoalsAt);
   await repository.saveInvestmentGoals(userId, goals);
-  await advanceAccountStep(userId, "kyc-verify-identity");
+  await advanceAccountStep(userId, "kyc-profile");
   await writeAudit({ action: "kyc.goals-saved", actor: asUser(userId), requestId: facts.requestId, details: { count: goals.length } });
 }
 
@@ -139,7 +139,7 @@ export async function addSelfie(userId: string, source: "camera" | "upload", pho
     throw new ExpectedProblem(HTTP_STATUS.conflict, KYC_MESSAGES.alreadyChecking);
   }
 
-  await advanceAccountStep(userId, "kyc-profile");
+  await advanceAccountStep(userId, "create-pin");
   await writeAudit({
     action: "kyc.submitted",
     actor: asUser(userId),
@@ -179,7 +179,10 @@ export async function saveProfile(userId: string, profile: ProfileValues, pictur
   }
   if (oldPicture && oldPicture !== newPicture) await repository.removePhotos(repository.AVATAR_BUCKET, [oldPicture]);
 
-  await advanceAccountStep(userId, "create-pin");
+  // Next: the ID check. Someone who sent it before the order changed
+  // (decision 19) goes straight on to the PIN.
+  const open = await repository.readOpenSubmission(userId);
+  await advanceAccountStep(userId, stepAfterProfile(open !== null && open.status !== "collecting"));
   await writeAudit({
     action: "kyc.profile-saved",
     actor: asUser(userId),
@@ -220,6 +223,7 @@ export async function readMe(user: AuthenticatedUser) {
   return {
     ...account,
     fullName: details.fullName,
+    gender: details.gender,
     phone: details.phone,
     avatarUrl,
     riskLevel: details.riskLevel,

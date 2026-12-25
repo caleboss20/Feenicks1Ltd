@@ -39,14 +39,14 @@ another file of this module from outside it (the ESLint border rule refuses it).
 | Method and path | Who | What it does |
 |---|---|---|
 | `GET /api/me` | logged in | Own account: step, two-step, PIN state, name, phone, picture link (1 hour), risk level, onboarding finished |
-| `PUT /api/kyc/investment-goals` | logged in, from step `kyc-investment-goals` | Saves goals (empty = skipped) → step `kyc-verify-identity` |
+| `PUT /api/kyc/investment-goals` | logged in, from step `kyc-investment-goals` | Saves goals (empty = skipped) → step `kyc-profile` |
+| `PUT /api/profile` | from `kyc-profile` | Profile fields + optional picture; one phone per account (409, field "phone") → step `kyc-verify-identity` (or `create-pin` if the ID was sent before the reorder) |
 | `PUT /api/kyc/residency` | from `kyc-verify-identity` | Nationality + document; starts (or changes) the ID check |
 | `POST /api/kyc/id-document` | from `kyc-verify-identity` | Photo upload: one side (front, back or passport photo page) |
-| `POST /api/kyc/selfie` | from `kyc-verify-identity` | Photo upload: the selfie; the check now waits for review → step `kyc-profile`. Refused (409) with Smile ID on |
+| `POST /api/kyc/selfie` | from `kyc-verify-identity` | Photo upload: the selfie; the check now waits for review → step `create-pin`. Refused (409) with Smile ID on |
 | `POST /api/kyc/smile-id/session` | from `kyc-verify-identity`, Smile ID on | After consent: a 15-minute Smile ID camera token, facts bound in |
-| `POST /api/kyc/smile-id/job` | from `kyc-verify-identity`, Smile ID on | Smile ID's sealed package (≤ 4 MB) → forwarded; the check waits → step `kyc-profile` |
+| `POST /api/kyc/smile-id/job` | from `kyc-verify-identity`, Smile ID on | Smile ID's sealed package (≤ 4 MB) → forwarded; the check waits → step `create-pin` |
 | `POST /api/webhooks/smile-id` | Smile ID's server (signed) | A job is done: verdict asked from Smile ID, kept once, shown to the reviewer |
-| `PUT /api/profile` | from `kyc-profile` | Profile fields + optional picture; one phone per account (409, field "phone") → step `create-pin` |
 | `POST /api/investor-profile` | step `complete` | Questionnaire; score worked out on the server; returns `{ level, score }` |
 | `POST /api/me/onboarding-finished` | step `complete` | Records it once (safe to repeat) |
 | `GET /api/ops/kyc` | staff: `kyc_reviewer`, `admin` | Checks waiting, oldest first |

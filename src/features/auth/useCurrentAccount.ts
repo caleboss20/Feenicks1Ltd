@@ -32,6 +32,8 @@ export type CurrentAccount = {
   /** As entered on "Fill Your Profile" (the name on their ID). */
   fullName: string | null;
   firstName: string | null;
+  /** From "Fill Your Profile" (picks the photo on "You're all set"). */
+  gender: "male" | "female" | null;
   /** Chosen on Edit profile, without the "@"; null until they pick one. */
   username: string | null;
   /** Profile phone: 9 digits, without +233 or the leading 0. */
@@ -133,6 +135,7 @@ function useDemoAccount(): CurrentAccountState {
         email: account.email,
         fullName: account.fullName ?? null,
         firstName: account.fullName?.split(/\s+/)[0] ?? null,
+        gender: account.gender ?? null,
         username: account.username ?? null,
         phone: account.phone ?? null,
         avatarUrl: account.avatarDataUrl ?? null,

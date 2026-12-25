@@ -7,6 +7,45 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: "Fill Your Profile" before the ID check (decision 19, migration 7)
+
+- **What:** the founder approved the reorder ("lets build the reorder well
+  keeping same ui design"). New order: why investing → Fill Your Profile →
+  Verify your identity (residency, ID photos, selfie) → You're all set →
+  PIN → two-step. Same screens, colours and wording; only the links between
+  them, the "Back" buttons and the step order changed.
+  - App and server: `ACCOUNT_STEPS` in `accountProgress.ts`; goals now lead to
+    the profile, the profile to the ID check, the selfie (or Smile ID's
+    package) to the PIN. `stepAfterProfile`, `stepInNewOrder`.
+  - Database (migration 7, approved by the founder, pushed; 7/7 match online):
+    the new order in `account_step_position`, and people waiting at the ID
+    check without a profile moved back to the profile.
+  - "You're all set" now works after a refresh: it reads the name and gender
+    from the account when its own memory is empty (`GET /api/me` adds `gender`).
+  - Demo mode works the same, in the new order; demo accounts saved before
+    the change are read in the new order.
+- **OWASP risks handled, in simple words:**
+  - A01: the server and the database enforce the new order; nobody can start
+    the ID check before the profile or reach the PIN without the ID check;
+  - A06: people part-way through sign-up can't skip a step because the order
+    changed (the worst case is redoing one);
+  - A10: an unknown step still falls back to the first screen.
+- **Checks:** typecheck, lint, all tests pass (new `accountProgress.test.ts`,
+  including a check that the migration's list matches the app's). In the
+  browser, in demo mode: sign-up → goals → profile → ID intro → Ghana Card
+  front and back → selfie → "You're all set, Kofi!" → a refresh still shows
+  it; an old account waiting at the ID check logs in to the profile; an old
+  account that had sent its ID goes from the profile straight to
+  "You're all set" and the PIN step. No console errors. Test accounts deleted.
+  Live mode is not tested end to end yet.
+- **Not changed:** the "as on your ID" wording (not approved; open
+  suggestion 19b in part 4).
+- **Checklist (part 3):** 1 ✅ (no new routes) · 2 ✅ no new tables · 3 n/a ·
+  4 n/a · 5 ✅ saving the profile twice is harmless · 6 ✅ fails closed ·
+  7 ✅ nothing secret added · 8 ✅ docs.
+
+---
+
 ## 25 Dec 2026: Smile ID, server side (migration 6), switched off
 
 - **What:** the server half of the automatic ID check, waiting behind

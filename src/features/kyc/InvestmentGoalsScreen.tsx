@@ -31,8 +31,8 @@ import { INVESTMENT_GOALS, type InvestmentGoalId } from "./investmentGoals";
 import { saveInvestmentGoals } from "./kycService";
 import { useKycStore } from "./useKycStore";
 
-/** Where the user goes next: the identity verification intro. */
-const NEXT_SCREEN = ROUTES.kycVerifyIdentity;
+/** Where the user goes next: "Fill Your Profile" (before the ID check, decision 19). */
+const NEXT_SCREEN = ROUTES.kycProfile;
 
 export function InvestmentGoalsScreen() {
   const router = useRouter();

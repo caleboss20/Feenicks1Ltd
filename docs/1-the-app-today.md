@@ -124,9 +124,14 @@ mode on.
 > left off, even on another phone (once the server stores it).
 
 ```
-verify-email → kyc-investment-goals → kyc-verify-identity → kyc-profile
+verify-email → kyc-investment-goals → kyc-profile → kyc-verify-identity
             → create-pin → two-factor → complete
 ```
+
+- The profile comes **before** the ID check (decision 19, 25 Dec 2026):
+  Smile ID needs the customer's name when the selfie is sent. Screens:
+  goals → Fill Your Profile → Verify your identity → residency → ID photos →
+  selfie → You're all set → PIN.
 
 - Defined in `features/auth/accountProgress.ts`. Steps only move **forward**.
 - After log-in, `getRouteForStep(step)` sends the user to the right screen.

@@ -649,6 +649,7 @@ paths:
                   twoFactorMethod: authenticator-app
                   pinEnteredAt: 1798190000000
                   fullName: Ama Mensah
+                  gender: female
                   phone: "241234567"
                   avatarUrl: "https://<project>.supabase.co/storage/v1/object/sign/avatars/...?token=..."
                   riskLevel: moderate
@@ -692,7 +693,7 @@ paths:
     put:
       tags: [kyc]
       operationId: saveInvestmentGoals
-      summary: Why they invest. An empty list means skipped. Moves to `kyc-verify-identity`.
+      summary: Why they invest. An empty list means skipped. Moves to `kyc-profile`.
       x-account-step: [kyc-investment-goals, "and later"]
       x-rate-limit: { max: 20, perSeconds: 3600, by: user }
       x-audit: [kyc.goals-saved]
@@ -795,7 +796,7 @@ paths:
     post:
       tags: [kyc]
       operationId: addSelfie
-      summary: The selfie. The check then waits for review; the account moves to `kyc-profile`.
+      summary: The selfie. The check then waits for review; the account moves to `create-pin`.
       description: |
         Every side of the chosen ID must be in first. The server compares the
         selfie with the ID photo it stored (never one sent by the phone). A
@@ -889,7 +890,7 @@ paths:
     post:
       tags: [kyc]
       operationId: sendCapturedSelfie
-      summary: The sealed selfie package from Smile ID's camera. The check then waits; the account moves to `kyc-profile`.
+      summary: The sealed selfie package from Smile ID's camera. The check then waits; the account moves to `create-pin`.
       description: |
         The body is Smile ID's "captured job", unchanged (up to 4 MB, read only
         after the login, two-step and rate-limit checks). Its `smileid-token`
@@ -953,7 +954,7 @@ paths:
     put:
       tags: [kyc]
       operationId: saveProfile
-      summary: Profile details and an optional picture. Moves to `create-pin`.
+      summary: Profile details and an optional picture. Moves to `kyc-verify-identity` (or `create-pin` if the ID check was already sent).
       description: One phone number per account (a unique index); a taken number answers 409 with `field "phone"`.
       x-account-step: [kyc-profile, "and later"]
       x-rate-limit: { max: 10, perSeconds: 900, by: user }
@@ -1246,7 +1247,7 @@ components:
     IdDocument:
       enum: [ghana-card, non-citizen-ghana-card, drivers-licence, passport]
     AccountStep:
-      enum: [verify-email, kyc-investment-goals, kyc-verify-identity, kyc-profile, create-pin, two-factor, complete]
+      enum: [verify-email, kyc-investment-goals, kyc-profile, kyc-verify-identity, create-pin, two-factor, complete]
     MyAccount:
       type: object
       properties:
@@ -1255,6 +1256,7 @@ components:
         twoFactorMethod: { type: [string, "null"], enum: [authenticator-app, null], description: "Only the authenticator app exists on the server today." }
         pinEnteredAt: { type: [integer, "null"], description: "When the PIN was entered (ms), or null while locked." }
         fullName: { type: [string, "null"] }
+        gender: { type: [string, "null"], enum: [male, female, null], description: "From the profile (picks the photo on \"You're all set\")." }
         phone: { type: [string, "null"] }
         avatarUrl: { type: [string, "null"], description: "Signed link, works for 1 hour." }
         riskLevel: { type: [string, "null"], enum: [conservative, moderate, aggressive, null] }

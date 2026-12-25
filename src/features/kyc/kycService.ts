@@ -4,7 +4,9 @@ import { notifySessionAccount } from "@/demo/demoNotifications";
 import { putToApi, sendFormToApi, type ApiResult } from "@/lib/apiClient";
 import { makeSquareThumbnail } from "@/lib/imageThumbnail";
 import { shrinkPhoto, squarePicture } from "@/lib/shrinkPhoto";
-import { refreshCurrentAccount } from "@/features/auth/liveAccount";
+import { ROUTES } from "@/config/routes";
+import { isStepAfter, stepAfterProfile } from "@/features/auth/accountProgress";
+import { readLiveAccount, refreshCurrentAccount } from "@/features/auth/liveAccount";
 import type { CountryCode, DocumentSide, IdentityDocumentId } from "./identityDocuments";
 import type { InvestmentGoalId } from "./investmentGoals";
 import type { ProfileValues } from "./profileValidation";
@@ -48,10 +50,10 @@ async function refreshedIfOk(result: KycResult): Promise<KycResult> {
  * An empty list means they skipped the question.
  */
 export async function saveInvestmentGoals(goals: InvestmentGoalId[]): Promise<KycResult> {
-  // Live: PUT /api/kyc/investment-goals  { goals } → step "kyc-verify-identity"
+  // Live: PUT /api/kyc/investment-goals  { goals } → step "kyc-profile"
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
-    demo.advanceSessionStep("kyc-verify-identity");
+    demo.advanceSessionStep("kyc-profile");
     return { ok: true };
   }
   return refreshedIfOk(asKycResult(await putToApi("/api/kyc/investment-goals", { goals })));
@@ -135,8 +137,9 @@ export async function verifySelfieMatch(
     return refreshedIfOk(asKycResult(await sendFormToApi("/api/kyc/selfie", "POST", form)));
   }
   await wait(DEMO_FACE_MATCH_MS);
-  // ID and selfie accepted: next time, carry on from the profile.
-  demo.advanceSessionStep("kyc-profile");
+  // ID and selfie sent: next time, carry on from the PIN.
+  demo.updateSessionAccount({ idCheckSentAt: new Date().toISOString() });
+  demo.advanceSessionStep("create-pin");
   notifySessionAccount({
     kind: "account",
     title: "ID check complete",
@@ -145,12 +148,31 @@ export async function verifySelfieMatch(
   return { ok: true };
 }
 
+/**
+ * Where "Fill Your Profile" leads, once it is saved: the ID check, or (for
+ * someone who sent their ID before the order changed, decision 19) the
+ * "You're all set" screen and then the PIN. Follows the account's step.
+ */
+export function screenAfterProfile(): string {
+  const step = IS_DEMO_MODE
+    ? (() => {
+        const email = demo.getSessionEmail();
+        return email ? demo.findAccount(email)?.step : undefined;
+      })()
+    : (() => {
+        const state = readLiveAccount();
+        return state.status === "signed-in" ? state.account.step : undefined;
+      })();
+  return step && isStepAfter(step, "kyc-verify-identity") ? ROUTES.kycAllSet : ROUTES.kycVerifyIdentity;
+}
+
 /** Saves the user's profile details (and optional profile photo). */
 export async function saveProfile(
   profile: ProfileValues,
   photo: Blob | null,
 ): Promise<KycResult> {
-  // Live: PUT /api/profile (multipart: profile fields + optional photo).
+  // Live: PUT /api/profile (multipart: profile fields + optional photo) → step
+  //   "kyc-verify-identity" (or "create-pin" if the ID was sent before, decision 19).
   //   Phone stored as 9 digits (without +233); the reviewer compares the legal name
   //   and date of birth with the ID. One number, one account: a UNIQUE index on the
   //   phone, and 409 { field: "phone" } when another account has it.
@@ -168,7 +190,7 @@ export async function saveProfile(
       phone: profile.phone,
       ...(avatarDataUrl ? { avatarDataUrl } : {}),
     });
-    demo.advanceSessionStep("create-pin");
+    demo.advanceSessionStep(stepAfterProfile(Boolean(email && demo.findAccount(email)?.idCheckSentAt)));
     return { ok: true };
   }
   const form = new FormData();

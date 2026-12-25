@@ -38,7 +38,7 @@ export function VerifyIdentityIntroScreen() {
   };
 
   return (
-    <StepScreenLayout title="Let's Verify Your Identity" backHref={ROUTES.kycInvestmentGoals}>
+    <StepScreenLayout title="Let's Verify Your Identity" backHref={ROUTES.kycProfile}>
       <div className="flex flex-1 flex-col sm:flex-none">
         <p className="text-[0.9375rem] leading-relaxed text-neutral-600 lg:text-sm dark:text-neutral-400">
           We need to confirm who you are before you can start investing. It only takes about 3
