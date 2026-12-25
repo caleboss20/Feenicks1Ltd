@@ -7,6 +7,18 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: founder decides the selfie step (Smile ID standard, strict mode)
+
+- **What:** recorded in part 4 (Decided): the selfie step will use Smile ID's
+  camera in strict mode (active liveness), with no gallery upload, "We're
+  checking your ID" instead of an instant match, and a consent screen. Demo
+  mode keeps today's screen. Nothing built yet: it waits for sandbox keys.
+- **OWASP risks:** A07/A06, stronger proof that the customer is a real,
+  present person (no photo of a photo, no gallery selfies).
+- **Checklist (part 3):** no code changed; docs and build log updated ✅.
+
+---
+
 ## 25 Dec 2026: KYC provider research, Smile ID (decision 17)
 
 - **What:** read Smile ID's V3 docs (products, Ghana coverage, webhooks,

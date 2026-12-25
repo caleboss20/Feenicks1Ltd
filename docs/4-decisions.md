@@ -27,6 +27,7 @@
 | 25 Dec 2026 | **Forgot PIN by email code** while there is no SMS provider (was question 15). The code goes to the account's own email, through Supabase Auth; it unlocks the PIN and puts the tries back to 0 | Without it a locked PIN couldn't be reset at all |
 | 25 Dec 2026 | **Forgot PIN says "email"**, in demo and live: "We'll email a 6-digit code to and***ley@gmail.com to confirm it's you." with an envelope picture instead of the text-message bubble | Founder's request; matches what live mode really does |
 | 25 Dec 2026 | **KYC built with staff review first**: every ID check waits for a person with the `kyc_reviewer` role; a KYC provider plugs in later (decision 17). The customer carries on with profile, PIN and two-step while waiting; money waits for approval | Don't block the build on choosing a provider; how many fintechs launch |
+| 25 Dec 2026 | **Selfie step uses Smile ID's standard camera** (founder): Smile ID's camera inside our selfie screen in **strict mode** (Enhanced SmartSelfie: active liveness with head-turn prompts), "Upload a selfie" removed (a gallery photo can't prove a live person), "We're checking your ID" instead of an instant "Face matched", and a consent screen with our logo and colours. Demo mode keeps today's screen | High-grade security against fake selfies, photos of photos and masks. Consent wording still needs the founder's and a lawyer's approval |
 | 25 Dec 2026 | **Terms acceptances move to step 4**, with the packages table: the server must check package rules against real holdings, which only exist with the ledger | Avoids a half check now |
 | 25 Dec 2026 | **Supabase login settings kept in code** (`supabase/config.jsonc`), pushed after a preview and a yes: 6-digit codes, 10 minutes, passwords 8+ with a letter and a number | Reviewable in git; the online project had 8-digit codes |
 | 25 Dec 2026 | **Every build step works through the OWASP Top 10 (2025)**: risks named before coding, guards built as we go, the checklist ticked before committing, and the build log says which risks were handled | The founder's standing rule |
@@ -44,7 +45,7 @@ build"). **Any of them can still be changed**: say so, and the code follows.
 | 4 | **Email or phone** as the main login? (Today: email) | Founder + CEO | Accounts (step 2) |
 | 5 | Real SMS and email from the start, or the demo "any code" until near launch? Which SMS provider (Hubtel, Arkesel)? | Founder | Accounts |
 | 7 | Do the six staff roles (part 2, 2.6) fit how the company works? | CEO | Staff console |
-| 17 | **Which KYC provider?** Must check the Ghana Card, match the selfie, check liveness, screen sanctions/PEP lists, and sign a data-processing agreement (Data Protection Act). Candidates: Smile ID, Youverify, Dojah, Prembly, Uqudo. **Recommended (25 Dec 2026): Smile ID**, Document Verification + AML, its camera inside our selfie step (see [17 in detail](#decision-17-in-detail-smile-id) below). Until then a person on staff reviews every check | CEO (provider, contract) + founder (selfie screen) | Automatic checks; the code waits in `kyc.provider.ts` |
+| 17 | **Which KYC provider?** Must check the Ghana Card, match the selfie, check liveness, screen sanctions/PEP lists, and sign a data-processing agreement (Data Protection Act). Candidates: Smile ID, Youverify, Dojah, Prembly, Uqudo. **Recommended (25 Dec 2026): Smile ID**, Document Verification + AML. **Selfie screen decided by the founder:** Smile ID's camera in strict mode (see Decided, and [17 in detail](#decision-17-in-detail-smile-id) below). Still open: the contract, Ghana access, sandbox keys, consent wording. Until then a person on staff reviews every check | CEO (provider, contract) + founder (selfie screen) | Automatic checks; the code waits in `kyc.provider.ts` |
 | 18 | **Who are the first `kyc_reviewer`s**, and how is a rejected customer told what to redo? (Today the reason is stored; the app has no screen for it yet: a design change for the founder) | CEO + founder | Rejections before launch |
 | 16 | **Which email sender (SMTP)?** e.g. Resend, Brevo, SendGrid, Amazon SES, Zoho; plus the address emails come from (e.g. `no-reply@<our domain>`), which needs the company's domain. The alternative is Supabase's paid plan | Founder + CEO | **Real mode**: without it, Supabase sends links instead of codes |
 
@@ -67,14 +68,19 @@ build"). **Any of them can still be changed**: say so, and the code follows.
 | One-Time AML / AML Monitoring | Sanctions, PEPs, enforcement actions, adverse media | Global lists | **Use.** Monitoring is better: it warns us if a customer appears on a list later |
 | Smile Links | A hosted verification page on Smile ID's site | | Fallback only: the customer leaves our app, and the return link can be faked |
 
-**How it fits the app (recommended, needs the founder's yes for the selfie screen)**
+**How it fits the app (selfie screen approved by the founder on 25 Dec 2026)**
 
 - **Smile ID's web components with "submit from your backend".** Our own
   screens stay (intro, ID photos, selfie instructions). Only the live camera
   view is Smile ID's, inside our page, with our brand green
   (`theme-color` `#1f5e45`, `brand-600`), no "Powered by Smile ID" footer
   (`hide-attribution`), their instructions screen switched off
-  (`hide-instructions`), and wording overridden in our tone.
+  (`hide-instructions`), wording overridden in our tone, and **strict mode**
+  (`use-strict-mode`: active liveness with head-turn prompts).
+- **No "Upload a selfie" fallback**: liveness needs a live camera. A customer
+  whose camera doesn't work uses another phone or asks support.
+- **After the selfie:** "We're checking your ID", then on to the profile; the
+  result arrives later (a notification when it's decided).
 - The camera hands back a **sealed package** (selfie, liveness frames,
   consent record). Our server records it, then sends it to Smile ID. We can
   forward it but not read or change it.
@@ -112,7 +118,8 @@ build"). **Any of them can still be changed**: say so, and the code follows.
 
 1. Ask Smile ID to enable Ghana (and NIA lookups if we want Biometric KYC).
 2. Sign the contract and a data-processing agreement (Data Protection Act).
-3. Get sandbox keys; the founder approves the selfie screen from a side-by-side demo.
+3. Get sandbox keys (a free Smile ID sandbox account); the founder tries the new selfie step on a phone before it goes live.
+4. The founder (and a lawyer) approve the consent wording.
 
 ## Open: needed before real money
 
