@@ -14,8 +14,15 @@
 | 3 | [3-security-owasp.md](3-security-owasp.md) | How we protect users and money, checked against the OWASP Top 10 (2025) |
 | 4 | [4-decisions.md](4-decisions.md) | What has been decided, what is still open, and who decides it |
 | 5 | [5-code-organisation.md](5-code-organisation.md) | How the backend code is laid out: modules, layers, comments, and how it grows with teams |
-| 6 | [words.md](words.md) | Every technical word used in these docs, in plain English |
-| 7 | [build-log.md](build-log.md) | A dated record of each backend change: what, why, and how it was checked |
+| 6 | [6-challenges-and-fixes.md](6-challenges-and-fixes.md) | Every problem we hit (security holes found early, Supabase limits, tools, network) and how it was fixed |
+| 7 | [7-setup-and-checks.md](7-setup-and-checks.md) | Run the app, the settings file and secrets, add a route safely, change the database, the checks before a commit |
+| 8 | [8-what-each-part-does.md](8-what-each-part-does.md) | Each feature and guard: what it does for the user, the system and the company |
+| 9 | [words.md](words.md) | Every technical word used in these docs, in plain English |
+| 10 | [build-log.md](build-log.md) | A dated record of each backend change: what, why, and how it was checked |
+
+**New to the team?** Read 1, 2, 3 and 5 to understand the app, 7 to start
+coding, and 6 before you get stuck. **Explaining it to the CEO or an
+investor?** Start with 8.
 
 ## Three rules for this project
 
@@ -23,8 +30,9 @@
    stay as they are. The backend connects through the `…Service.ts` files
    only (see part 1). A design change happens only when the founder asks for it.
 2. **Document as we build.** Every backend change updates the part of these
-   docs it touches, and adds a line to [build-log.md](build-log.md), in the
-   same commit. The docs are pushed to GitHub with the code.
+   docs it touches, adds a line to [build-log.md](build-log.md), and adds any
+   problem met to [6-challenges-and-fixes.md](6-challenges-and-fixes.md), in
+   the same commit. The docs are pushed to GitHub with the code.
 3. **Security first.** Every feature is checked against the OWASP Top 10
    before it ships (part 3). A money app that is easy to break will not
    survive.

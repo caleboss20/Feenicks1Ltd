@@ -7,6 +7,26 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: docs for the whole team (parts 6, 7 and 8)
+
+- **What:** three new parts, so any developer can understand the codebase
+  from the docs alone:
+  - [6-challenges-and-fixes.md](6-challenges-and-fixes.md): every problem
+    met so far (7 security holes found before shipping, Supabase limits,
+    tools and network, process) with the fix and the lesson.
+  - [7-setup-and-checks.md](7-setup-and-checks.md): running the app, every
+    setting and secret, the recipe for a safe new route, migrations, the
+    checks before a commit.
+  - [8-what-each-part-does.md](8-what-each-part-does.md): each feature and
+    guard, for the user, the system and the company.
+  - Part 3 gains "How it is built": the path of every request, a table from
+    each OWASP risk to its guard, file and proof, and the founder's rule.
+- **Also recorded:** both step-2 commits pushed to GitHub (the first push
+  dropped mid-way; checked and retried).
+- **Design changed:** none. **Code changed:** none.
+
+---
+
 ## 25 Dec 2026: build step 2, part 2 (who is logged in, remembered devices, Forgot PIN)
 
 - **What:**

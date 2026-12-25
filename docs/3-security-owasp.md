@@ -229,6 +229,63 @@ through leaves money moved but not recorded.
 - **Independent testing:** a penetration test by an outside firm before
   launch, and every year after.
 
+## How it is built: the guards in the code (for developers)
+
+> **In simple words:** the list above says *what* protects us. This section
+> says *where it lives in the code* and *how we know it works*, so any
+> developer can find, change or test each guard.
+
+### The path of every request
+
+```
+ phone ──HTTPS──▶ src/proxy.ts            refreshes the login cookie (session-only if "Remember me" is off)
+               ─▶ src/app/api/…/route.ts  one line: export const POST = someRoute
+               ─▶ secureRoute()           src/server/platform/http/secureRoute.ts
+                    1. same site?             (CSRF)                        A01
+                    2. JSON, ≤16 KB, zod      (input)                       A05
+                    3. logged in?             (Supabase getUser)            A07
+                    4. two-step? (default on) (AAL2 or a remembered device) A07
+                    5. PIN in last 5 min?     (only routes with recentPin)  A07
+                    6. rate limit             (rate_limit_hit, fails closed) A07/A10
+                    7. handle()               the module's service
+                    8. any error → "Something went wrong (ref …)", no-store A10/A02
+               ─▶ module service           rules, then repository (RLS), then writeAudit()  A01/A09
+               ─▶ Postgres                 RLS + column rights + server-only functions     A01
+```
+
+### Risk → guard → file → proof
+
+| Risk | Guard | Where in the code | How we know it works |
+|---|---|---|---|
+| A01 | Row-level security, select-own policies, `revoke all`, column grants that leave out secrets | `supabase/migrations/2026122300000{1,2}_*.sql`, `20261225000003_*.sql` | `npm run check:rls`: 16/16 refused online (25 Dec 2026); pgTAP test written |
+| A01 | Server-only database functions (`advance_account_step`, `record_wrong_pin`, `rate_limit_hit`) granted to `service_role` only | migrations 1 and 2 | `check:rls`: Kofi can't call any of them |
+| A01 | Same-origin check on every change | `secureRoute.ts` | `secureRoute.test.ts`; a request from another site → refused |
+| A01 | Forgot-PIN code must belong to the logged-in user | `identity.service.ts` `verifyPinResetCode` | code review + audit line `security.pin-reset-code-failed` |
+| A02 | Settings check at start-up (demo in production, missing keys, secret in `NEXT_PUBLIC_`, device secret) | `src/server/platform/config/serverConfig.ts` | `serverConfig.test.ts` (12 tests) |
+| A02 | Security headers, no `x-powered-by` | `next.config.ts` | browser response headers |
+| A02 | `Cache-Control: no-store` on every API answer | `apiAnswer.ts` | `apiAnswer.test.ts`; checked by hand on `/api/me` |
+| A04 | PIN hashing with Argon2id (19 MiB, 2 passes) | `identity.pinHash.ts` | `identity.test.ts` |
+| A04 | HMAC-SHA256 sealed device cookie, constant-time compare | `platform/security/trustedDevice.ts`, `secretCompare.ts` | `trustedDevice.test.ts` (6 tests: forged, other user, expired, forgotten, no secret) |
+| A04 | One-time passes stored as SHA-256 fingerprints | `identity.service.ts`, `secretCompare.ts` | `identity.test.ts` (`resetPinWithPass`) |
+| A05 | zod schema for every body; size limit | `<module>.schema.ts`, `secureRoute.ts` | bad input → 400 (tests and by hand) |
+| A06 | Abuse cases written before coding (stolen cookie, someone in the email, two tries at once) | build log, part 6 section A | the design changes recorded in part 6 |
+| A07 | Two-step on by default; recent PIN; 5-try PIN lock in one database step; rate limits per IP, user and email fingerprint | `secureRoute.ts`, `secureRouteLive.ts`, `identity.routes.ts` (`LIMITS`), `identity.service.ts` (`CONTACT_LIMITS`) | `secureRoute.test.ts`, `identity.test.ts`; `check:rls` (tries can't be reset by users) |
+| A07 | Session cookies: httpOnly, Secure, SameSite; session-only when "Remember me" is off | `src/server/db/sessionCookies.ts`, `supabaseClients.ts`, `proxy.ts` | `sessionCookies.test.ts` |
+| A07 | Password reset can't become a login; logs out every device | `identity.service.ts` | code review; build log 23 Dec |
+| A09 | Audit log that can't be edited or deleted; secrets removed from details | `platform/audit/auditLog.ts`, migration 1 (trigger) | `auditLog.test.ts`; `check:rls` (users can't read or write it) |
+| A10 | Fail closed: no secret key → 503; counter unreachable → refuse; unknown two-step level → weakest; bad cookie → not remembered | `rateLimit.ts`, `secureRouteLive.ts`, `trustedDevice.ts` | tests; by hand: routes without the key answered 503 |
+
+### The founder's rule for every build step (25 Dec 2026)
+
+1. **Before coding:** name which of the ten risks the step touches, A01 first.
+2. **While coding:** build the guards as you go (`secureRoute` options, RLS,
+   input limits, audit lines, fail closed), not "later".
+3. **Before committing:** tick the checklist below and update the ✅/🔜 marks
+   on this page.
+4. **In the build log:** say in simple words which risks were handled and how.
+
+Problems found on the way go in [part 6](6-challenges-and-fixes.md).
+
 ## The checklist before any feature ships
 
 1. Does every route use `secureRoute`, with a zod schema and a rate limit?
