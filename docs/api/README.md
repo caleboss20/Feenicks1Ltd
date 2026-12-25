@@ -9,7 +9,7 @@
 | This page | The shared rules: answer shape, login, errors, rate limits, uploads, how to add a route |
 | [auth-and-security.md](auth-and-security.md) | Sign-up, log-in, two-step, log-out, password reset, PIN, Forgot PIN, authenticator app, lock, devices |
 | [account-and-kyc.md](account-and-kyc.md) | `GET /api/me`, finishing setup, investment goals, ID check, profile, risk profile, onboarding |
-| [staff-ops.md](staff-ops.md) | Staff only: reviewing ID checks |
+| [staff-ops.md](staff-ops.md) | Staff only: reviewing ID checks; Smile ID's webhook |
 | [openapi.yaml](openapi.yaml) | The same contract for tools (Swagger UI, Postman, Insomnia, code generators) |
 
 **Source of truth is the code.** Each module's `…routes.ts` (rate limits,
@@ -72,8 +72,9 @@ megabytes without logging in) → the route's own work.
 |---|---|---|
 | `200` | It worked | |
 | `201` | It worked and created something (account, PIN) | |
+| `202` | Accepted, the result comes later (the Smile ID selfie) | |
 | `400` | Input wrong, or a rule not met (wrong code, weak PIN) | "Some details aren't right. Check them and try again." |
-| `401` | Not logged in, two-step needed, wrong password, expired pass | "Please log in again, then try once more." |
+| `401` | Not logged in, two-step needed, wrong password, expired pass, a webhook not signed by the provider | "Please log in again, then try once more." |
 | `403` | Not from our site, wrong step, PIN needed, locked PIN, not staff | "Please finish the earlier steps first." |
 | `404` | That thing doesn't exist (staff routes) | "We couldn't find this check." |
 | `409` | Clashes with the current state (already checking, phone taken, already decided) | "Your ID is already being checked. …" |
@@ -81,7 +82,7 @@ megabytes without logging in) → the route's own work.
 | `415` | Not JSON, or not a real JPEG/PNG/WebP | "We couldn't use that photo. …" |
 | `429` | Rate limit reached | "Too many tries. Please wait a moment, then try again." |
 | `500` | Our mistake; see `reference` in the logs | "Something went wrong. Please try again in a moment." |
-| `503` | The backend isn't set up on this deployment | "This isn't available yet. Please try again later." |
+| `503` | The backend (or Smile ID) isn't set up on this deployment | "This isn't available yet. Please try again later." |
 
 ## 5. Rate limits
 
@@ -95,7 +96,11 @@ hold across all servers. The limit for each route is in its page and in
 ## 6. Sending data
 
 - **JSON** (`Content-Type: application/json`), at most **16 KB**. Unknown or
-  wrong fields are refused with `400`.
+  wrong fields are refused with `400`. Two exceptions, each set with the
+  route's `maxBodyBytes`: the Smile ID selfie package (**4 MB**, read only
+  after the login checks) and Smile ID's webhook (**64 KB**).
+- **Webhooks** (`caller: "provider"`) come from a provider's server, so they
+  skip the same-site check and must check the provider's signature first.
 - **Photo uploads** (`multipart/form-data`): the text fields plus one file
   called `photo`. At most **3 MB** for ID photos and selfies, **512 KB** for
   the profile picture. The file must really be a JPEG, PNG or WebP, checked

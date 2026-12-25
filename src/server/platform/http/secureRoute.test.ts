@@ -352,3 +352,71 @@ describe("rateLimitKeys", () => {
     expect(rateLimitKeys("pin", { max: 5, perSeconds: 60, by: "user" }, null, request)).toEqual(["pin:ip:41.66.1.20"]);
   });
 });
+
+describe("secureRoute: provider webhooks and big bodies", () => {
+  it("lets a provider's server call a webhook without our site's Origin", async () => {
+    const route = createSecureRoute(fakes())({
+      name: "webhook",
+      auth: "none",
+      caller: "provider",
+      input: z.object({ status: z.string() }),
+      handle: async ({ input }) => answerSuccess({ got: input.status }),
+    });
+    const fromSmileId = post({ status: "clear" }, { origin: "" });
+    expect(await json(await route(fromSmileId))).toEqual({ status: 200, body: { ok: true, got: "clear" } });
+  });
+
+  it("refuses to build a provider webhook that requires a login", () => {
+    expect(() =>
+      createSecureRoute(fakes())({ name: "bad", auth: "required", caller: "provider", handle: async () => answerSuccess({}) }),
+    ).toThrow();
+  });
+
+  it("reads a big body only after the login check", async () => {
+    const read = vi.fn();
+    const schema = z.object({ image: z.string() }).transform((value) => {
+      read();
+      return value;
+    });
+    const route = createSecureRoute(fakes({ currentUser: async () => null }))({
+      name: "big",
+      auth: "required",
+      maxBodyBytes: 1024 * 1024,
+      input: schema,
+      handle: async () => answerSuccess({}),
+    });
+    const result = await json(await route(post({ image: "x".repeat(100_000) })));
+    expect(result.status).toBe(HTTP_STATUS.unauthorized);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("accepts a body up to its own limit and refuses one past it, even if the declared size lies", async () => {
+    const route = createSecureRoute(fakes())({
+      name: "big",
+      auth: "required",
+      maxBodyBytes: 64 * 1024,
+      input: z.object({ image: z.string() }),
+      handle: async () => answerSuccess({}),
+    });
+    expect((await route(post({ image: "x".repeat(40_000) }))).status).toBe(200);
+    const tooBig = post({ image: "x".repeat(70_000) }, { "content-length": "10" });
+    expect((await route(tooBig)).status).toBe(HTTP_STATUS.payloadTooLarge);
+  });
+
+  it("refuses a body limit above 4 MB at build time", () => {
+    expect(() =>
+      createSecureRoute(fakes())({
+        name: "huge",
+        auth: "required",
+        maxBodyBytes: 10 * 1024 * 1024,
+        input: z.object({}),
+        handle: async () => answerSuccess({}),
+      }),
+    ).toThrow();
+  });
+
+  it("still refuses a normal JSON body over 16 KB", async () => {
+    const route = createSecureRoute(fakes())({ name: "small", auth: "none", input: z.object({ a: z.string() }), handle: async () => answerSuccess({}) });
+    expect((await route(post({ a: "x".repeat(MAX_BODY_BYTES) }))).status).toBe(HTTP_STATUS.payloadTooLarge);
+  });
+});

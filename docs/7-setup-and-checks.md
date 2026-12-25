@@ -35,6 +35,15 @@ open is the project itself. See [part 6, C5](6-challenges-and-fixes.md#c5-envloc
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | no (public) | Key the browser may use; RLS still applies | Supabase → API keys |
 | `SUPABASE_SECRET_KEY` | **yes** | Server key that skips RLS: rate limits, audit log, PIN storage | Supabase → API keys (`sb_secret_…`) |
 | `TRUSTED_DEVICE_SECRET` | **yes** | Seals "remember this device" cookies | You make it (below) |
+| `KYC_PROVIDER` | no | Who checks IDs: `manual` (staff, default) or `smileid` | You choose |
+| `SMILE_ID_PARTNER_ID` | no | Our Smile ID partner number | Smile ID portal → Developers → Security Settings |
+| `SMILE_ID_API_KEY` | **yes** | Makes Smile ID tokens and checks its webhook signatures. Rotate every 90 days | Smile ID portal (sandbox and production keys differ) |
+| `SMILE_ID_ENV` | no | `sandbox` (test identities, free) or `production` (real, paid). Production refuses `sandbox` | You choose |
+
+With `KYC_PROVIDER=smileid`, Smile ID also needs `NEXT_PUBLIC_SITE_URL` to be
+the public `https://` address, because Smile ID sends results to
+`<site>/api/webhooks/smile-id` (so it can't work on `localhost`: use a Vercel
+preview). Anything missing → every check goes to staff, with a warning.
 
 `NEXT_PUBLIC_…` values are sent to every browser, so a secret must **never**
 have that prefix. The server refuses to start in production if it finds one.
@@ -136,7 +145,7 @@ raw error.
 | `npm run lint` | Code style and the module border rules (screens can't import the server, etc.) | nothing |
 | `npm run typecheck` | Types line up across the whole app | nothing |
 | `npm run build` | The app builds for production | nothing |
-| `npm run check:rls` | On the **online** project: two throwaway users try forbidden things (32 checks: accounts, KYC tables, ID photo storage), and some allowed ones must work. Deletes its users and rows after | both Supabase keys in `.env.local`; ask before running (it writes to the live project) |
+| `npm run check:rls` | On the **online** project: two throwaway users try forbidden things (36 checks: accounts, KYC tables, ID photo storage, Smile ID data), and some allowed ones must work. Deletes its users and rows after | both Supabase keys in `.env.local`; ask before running (it writes to the live project) |
 | `npx supabase test db --remote` | The same privacy rules, inside the database (pgTAP) | Docker Desktop |
 | Browser, demo mode | Sign-up → 4-box code → log-in still works; no console errors | `npm run dev` |
 

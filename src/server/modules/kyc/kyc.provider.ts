@@ -1,48 +1,35 @@
 import "server-only";
 
 import type { IdentityDocumentId } from "@/features/kyc/identityDocuments";
+import { readServerConfig, type SmileIdSettings } from "@/server/platform/config/serverConfig";
+import type { Fetcher } from "./kyc.smileid";
 
 /**
- * KYC provider adapter: the one place an outside ID-checking company plugs in.
+ * Which KYC provider checks IDs, and how our server reaches it.
  *
- * In simple words: today every ID check goes to a person on staff (a
- * kyc_reviewer). When the company chooses a provider (decision 17, e.g.
- * Smile ID for Ghana Card checks against the NIA record, face match and
- * liveness), only this file changes: it sends the photos, and the answer
- * decides whether the check is approved automatically, refused, or still
- * sent to staff. Nothing else in the module needs to know which provider it is.
- *
- * Must never: decide on its own that a check is approved without the
- * provider saying so, or log the photos or the provider's raw answer
- * (they hold personal data).
+ * In simple words: by default (KYC_PROVIDER=manual) a person on staff checks
+ * every ID. With KYC_PROVIDER=smileid and complete Smile ID settings,
+ * Smile ID's camera takes the selfie, Smile ID checks the ID, the face match
+ * and liveness, and its verdict is shown to the reviewer. Staff still make
+ * the decision (automatic approval waits for rules the founder and CEO agree,
+ * decision 17).
  */
 
-export type ProviderCheck = {
-  submissionId: string;
-  userId: string;
-  document: IdentityDocumentId;
-  /** Where the photos are stored (private bucket "kyc-documents"). */
-  photoPaths: { front?: string; back?: string; photoPage?: string; selfie: string };
-  /** "upload" selfies get stricter checks (kycService.ts on the phone explains why). */
-  selfieSource: "camera" | "upload";
+/** Smile ID's settings, or null while the provider is "manual". */
+export function smileIdSettings(): SmileIdSettings | null {
+  return readServerConfig().smileId;
+}
+
+/** How long we wait for Smile ID. Their webhook must be answered within 35 seconds. */
+const SMILE_TIMEOUT_MS = 10_000;
+
+/** The real HTTP call, with a time limit so a slow provider can't hold our server. */
+export const smileFetch: Fetcher = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(SMILE_TIMEOUT_MS), cache: "no-store" });
+
+/** Smile ID's name for each of our documents (Ghana list, Smile ID "Supported Documents"). */
+export const SMILE_ID_TYPES: Record<IdentityDocumentId, string> = {
+  "ghana-card": "IDENTITY_CARD",
+  "non-citizen-ghana-card": "RESIDENT_ID",
+  "drivers-licence": "DRIVERS_LICENSE",
+  passport: "PASSPORT",
 };
-
-export type ProviderOutcome =
-  /** A person must look at it (always, for now). */
-  | { kind: "needs-review" }
-  /** The provider answered; kept in kyc_submissions.provider_result. Staff still decide until rules for automatic approval are agreed. */
-  | { kind: "checked"; provider: string; reference: string; result: Record<string, unknown> };
-
-export type KycProvider = {
-  name: string;
-  check: (submission: ProviderCheck) => Promise<ProviderOutcome>;
-};
-
-/** Today: no provider, so every check waits for a person on staff. */
-export const manualReviewOnly: KycProvider = {
-  name: "manual",
-  check: async () => ({ kind: "needs-review" }),
-};
-
-/** The provider in use. Swap this when decision 17 is made. */
-export const kycProvider: KycProvider = manualReviewOnly;

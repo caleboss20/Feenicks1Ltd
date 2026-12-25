@@ -96,3 +96,10 @@ export function scoreRiskAnswers(answers: Record<string, unknown>): { answers: R
   const score = scoreAnswers(clean);
   return { answers: clean, score, level: riskLevelForScore(score) };
 }
+
+/** "Kofi Mensah Owusu" → given names "Kofi Mensah", last name "Owusu". Null if there aren't two parts. */
+export function splitFullName(fullName: string | null): { givenNames: string; lastName: string } | null {
+  const parts = (fullName ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return null;
+  return { givenNames: parts.slice(0, -1).join(" "), lastName: parts[parts.length - 1] };
+}

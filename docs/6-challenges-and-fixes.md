@@ -52,6 +52,40 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 - **Fix:** live mode never sends it; staff (later the provider) compare the
   selfie with the ID photo **the server stored**.
 
+### A0d. Smile ID's webhook signature doesn't cover the message (found 25 Dec 2026)
+- **Problem:** Smile ID signs only the timestamp and our partner ID, not the
+  body. Someone who caught one real delivery could resend its signature
+  with a made-up body ("status: clear") within the time window.
+- **Fix:** the webhook is treated as a doorbell only. After the signature
+  and age check (5 minutes), the server asks Smile ID's status API for the
+  verdict by job id, with our own key, and stores that. The body's reason
+  and document details are kept as notes for the reviewer, never as the
+  verdict. Each job + verdict is applied once (`webhook_events`).
+
+### A0e. With Smile ID on, the old upload route would skip liveness
+- **Problem:** `POST /api/kyc/selfie` accepts any photo, including from the
+  gallery. Left open next to Smile ID's camera, a cheat would use it and
+  skip the live-person check.
+- **Fix:** with `KYC_PROVIDER=smileid` that route answers 409 "Please take
+  your selfie with the camera in the app." Only Smile ID's sealed package
+  can complete the check.
+
+### A0f. A sealed package from someone else's session
+- **Problem:** the browser hands us Smile ID's package, including the token
+  in it. A cheat could send a package made in another session (another
+  account, or an old one).
+- **Fix:** we keep the SHA-256 fingerprint of the token we made for this
+  check (never the token), and the package must carry exactly that token.
+  The session is used up in one database step (a second send, or two at
+  once, gets 409), and ends after 15 minutes like Smile ID's token.
+
+### A0g. Keeping Smile ID's raw messages would copy personal data
+- **Problem:** the plan said "keep the raw delivery in `webhook_events`", but
+  a Document Verification message carries image links, the ID number and
+  more personal data than the reviewer needs.
+- **Fix:** we keep a short summary only (job id, status, reason, risk level,
+  name, date of birth, document type, country, expiry). No images, no links.
+
 ### A1. A password-reset session could have skipped two-step
 - **Problem:** Supabase's reset code logs the person in. If that session went
   into the normal login cookie, anyone who could read the victim's email
@@ -205,6 +239,12 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 - **Problem:** phone photos are often 3–10 MB.
 - **Fix:** the phone shrinks photos to at most 1600 px (about 0.3–1 MB)
   before sending (`src/lib/shrinkPhoto.ts`); the server refuses over 3 MB.
+- **Smile ID (25 Dec 2026):** its sealed selfie package (a selfie, 6–8
+  liveness frames, maybe the ID, as base64 text) can be several MB and can't
+  be shrunk by us (it is sealed). The route accepts up to 4 MB, read only
+  after the login checks (`secureRoute` option `maxBodyBytes`). Whether real
+  packages fit is to be measured in the sandbox; if not, the fallback is a
+  direct upload to private storage first, then a small "send it" call.
 
 ## C. Tools, the computer and the network
 

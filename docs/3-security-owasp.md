@@ -42,11 +42,15 @@ route like `/api/ops/withdrawals/approve` himself.
   buckets with no user rules at all; staff see them through 60-second links.
 - ✅ Our server's own key has only the rights its code uses on each table
   (migration 5), not "all".
+- ✅ Smile ID (migration 6): its verdict, the camera session and its messages
+  (`webhook_events`) are server-only. A camera session belongs to one
+  customer's open check, works once, and only with the token we made for it.
 - 🔜 IDs in URLs are random (`WD48291736`), but we never rely on that alone.
 - ✅ Tests that try to read another user's data and must fail.
   `npm run check:rls` (no Docker): two throwaway users log in with the public
   key and try forbidden things; **32 of 32 passed** on the online project
-  (25 Dec 2026, incl. KYC tables and ID photo storage). The pgTAP version, which needs Docker, is not run yet:
+  (25 Dec 2026, incl. KYC tables and ID photo storage). 4 more for Smile ID
+  (36 in all) were added with migration 6 and are not run yet. The pgTAP version, which needs Docker, is not run yet:
   `supabase/tests/identity_rls.test.sql` (Kofi can't read Ama's rows, can't
   read any PIN hash, can't change his own step or PIN tries). Run with
   `npx supabase test db --remote`.
@@ -136,6 +140,12 @@ withdrawal flow where the phone says how much the fee is, so a hacker sends
   phone number paid to, amounts. The phone only asks.
 - 🔜 Money is held in the ledger the moment a withdrawal is requested.
 - 🔜 Before each feature: write down how it could be abused, and test those.
+- ✅ Smile ID: the selfie must come through its live camera in strict mode;
+  with Smile ID on, the plain upload route refuses (no skipping liveness).
+  What matters is bound on the server: the customer's email, name, country,
+  document and our callback go into the token, the product comes from our
+  record, and the verdict comes from Smile ID's status API, never the
+  browser or the message body. Staff still decide every check.
 
 ## A07 Authentication Failures
 
@@ -185,8 +195,12 @@ password reset that lets anyone in.
 statement passed off as ours.
 
 **What stops it:**
-- 🔜 Webhook signatures checked; payment status confirmed with the provider
-  directly; each provider reference processed only once (part 2, 2.9).
+- ✅ Smile ID's webhook: signature checked (HMAC-SHA256, constant time),
+  timestamps over 5 minutes off refused, the verdict asked from Smile ID
+  itself (its signature doesn't cover the body), each job + verdict kept
+  once in `webhook_events`.
+- 🔜 Payment webhooks: the same pattern; payment status confirmed with the
+  provider directly; each provider reference processed only once (part 2, 2.9).
 - 🔜 Ledger rows can't be edited or deleted; corrections are new rows.
 - 🔜 Statements numbered and recorded by the server; `/verify/[number]`
   checks the server's record.
@@ -288,6 +302,12 @@ through leaves money moved but not recorded.
 | A01 | KYC tables: own rows, limited columns; private buckets; 60-second staff links | migration 4, `kyc.repository.ts` | `check:rls`: 32/32 online, incl. 17 KYC and storage checks |
 | A05 | Photo uploads checked after login, by size and real type | `secureRoute.ts` option `photo`, `imageCheck.ts` | `secureRoute.test.ts` (6 photo tests), `imageCheck.test.ts` |
 | A06 | Risk score and "photos done" worked out on the server; selfie compared with the stored ID photo | `kyc.rules.ts`, `kyc.service.ts` | `kyc.test.ts` |
+| A01 | Smile ID data server-only; camera session single-use and tied to the customer's check | migration 6, `kyc.verification.ts`, `kyc.repository.ts` `claimProviderSession` | `check:rls` (4 new checks, to run); code review |
+| A02 | Smile ID switched on only with complete, safe settings (https callback, production refuses the sandbox); API key server-only | `serverConfig.ts` `parseSmileId` | `serverConfig.test.ts` (4 Smile ID tests) |
+| A05 | Captured selfie package: exact fields and headers only, sizes, hex seal, 6–8 frames; big body read after login | `kyc.schema.ts` `capturedJobInput`, `secureRoute.ts` option `maxBodyBytes` | `kyc.smileid.test.ts`, `secureRoute.test.ts` (6 tests) |
+| A06 | Live camera only with Smile ID on; facts bound into the token on the server | `kyc.service.ts` `addSelfie`, `kyc.smileid.ts` `mintSessionToken` | `kyc.smileid.test.ts` |
+| A08 | Smile ID webhook: signature, age, verdict from Smile ID's status API, once per job + verdict | `kyc.smileid.ts` `isGenuineWebhook`, `fetchJobVerdict`; `kyc.verification.ts`; `webhook_events` | `kyc.smileid.test.ts` (signature, replay, bad job ids) |
+| A10 | Smile ID calls time out after 10 s; a refused package uses the session up and asks for a new selfie; unknown verdicts refused | `kyc.provider.ts` `smileFetch`, `kyc.verification.ts` | `kyc.smileid.test.ts` |
 | A10 | Fail closed: no secret key → 503; counter unreachable → refuse; unknown two-step level → weakest; bad cookie → not remembered | `rateLimit.ts`, `secureRouteLive.ts`, `trustedDevice.ts` | tests; by hand: routes without the key answered 503 |
 
 ### The founder's rule for every build step (25 Dec 2026)

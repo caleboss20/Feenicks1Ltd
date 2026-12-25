@@ -64,3 +64,46 @@ export const reviewInput = z
 
 /** The [id] in /api/ops/kyc/[id] */
 export const submissionId = z.uuid();
+
+/* ── Smile ID (decision 17) ──────────────────────────────────────────────── */
+
+/** POST /api/kyc/smile-id/session: the customer agreed on our consent screen. */
+export const cameraSessionInput = z.object({ consent: z.literal(true) });
+
+const KB = 1024;
+/** A base64 JPEG, with or without a "data:image/jpeg;base64," start. Size counted in base64 characters. */
+const base64Jpeg = (maxChars: number) =>
+  z
+    .string()
+    .max(maxChars + 32)
+    .transform((value) => value.replace(/^data:image\/jpeg;base64,/, ""))
+    .pipe(z.string().min(100).max(maxChars).regex(/^[A-Za-z0-9+/]+={0,2}$/));
+
+/**
+ * POST /api/kyc/smile-id/job: what Smile ID's camera hands back (its
+ * "captured job"). Only the fields and headers Smile ID lists; the whole body
+ * stays under 4 MB (Vercel's limit is 4.5 MB).
+ */
+export const capturedJobInput = z.object({
+  capturedJob: z
+    .object({
+      headers: z
+        .object({
+          "smileid-source-sdk": z.string().max(100).optional(),
+          "smileid-source-sdk-version": z.string().max(40).optional(),
+          "smileid-token": z.string().min(20).max(4000),
+        })
+        .strict(),
+      encryptedPackage: z.string().min(1).max(1024 * KB).regex(/^[0-9a-fA-F]+$/),
+      packageNonce: z.string().regex(/^[0-9a-fA-F]{24}$/),
+      packageTag: z.string().regex(/^[0-9a-fA-F]{32}$/),
+      selfieImage: base64Jpeg(700 * KB),
+      livenessImages: z.array(base64Jpeg(200 * KB)).min(6).max(8),
+      frontDocument: base64Jpeg(700 * KB).optional(),
+      backDocument: base64Jpeg(700 * KB).optional(),
+    })
+    .strict(),
+});
+
+/** A provider's message: any JSON object (its signature is checked before it is used). */
+export const webhookInput = z.record(z.string().max(100), z.unknown());

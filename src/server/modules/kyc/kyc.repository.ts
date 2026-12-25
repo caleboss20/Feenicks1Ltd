@@ -258,15 +258,109 @@ export async function sendForReview(submissionId: string, selfiePath: string, so
   return (data ?? []).length === 1;
 }
 
-export async function saveProviderResult(
+/* ── Smile ID (decision 17) ─────────────────────────────────────────────── */
+
+/** The customer's full name from their profile, if they have filled it in. */
+export async function readFullName(userId: string): Promise<string | null> {
+  const { data, error } = await serverClient().from("customer_details").select("full_name").eq("user_id", userId).maybeSingle();
+  if (error) fail("Reading the customer's name", error);
+  return data?.full_name ?? null;
+}
+
+/** Opens a camera session: keeps only the token's fingerprint, when it ends and when the customer agreed. */
+export async function openProviderSession(
   submissionId: string,
-  result: { provider: string; reference: string; result: Record<string, unknown> },
+  session: { tokenHash: string; expiresAt: Date; consentAt: Date },
 ): Promise<void> {
   const { error } = await serverClient()
     .from("kyc_submissions")
-    .update({ provider: result.provider, provider_reference: result.reference, provider_result: result.result })
+    .update({
+      provider_session_hash: session.tokenHash,
+      provider_session_expires_at: session.expiresAt.toISOString(),
+      provider_consent_at: session.consentAt.toISOString(),
+    })
+    .eq("id", submissionId)
+    .eq("status", "collecting");
+  if (error) fail("Opening the camera session", error);
+}
+
+/**
+ * Uses up a camera session, once: only if the fingerprint matches, it hasn't
+ * ended, and the check is still collecting. Two sends at once → only one wins.
+ */
+export async function claimProviderSession(submissionId: string, tokenHash: string, now: Date): Promise<boolean> {
+  const { data, error } = await serverClient()
+    .from("kyc_submissions")
+    .update({ provider_session_hash: null, provider_session_expires_at: null })
+    .eq("id", submissionId)
+    .eq("status", "collecting")
+    .eq("provider_session_hash", tokenHash)
+    .gt("provider_session_expires_at", now.toISOString())
+    .select("id");
+  if (error) fail("Using the camera session", error);
+  return (data ?? []).length === 1;
+}
+
+/** Smile ID accepted the job: keep its id, so its result can find this check. */
+export async function saveProviderJob(submissionId: string, provider: string, jobId: string): Promise<void> {
+  const { error } = await serverClient()
+    .from("kyc_submissions")
+    .update({ provider, provider_reference: jobId, provider_status: "processing" })
     .eq("id", submissionId);
-  if (error) fail("Saving the provider's answer", error);
+  if (error) fail("Saving the provider's job", error);
+}
+
+export type ProviderJob = { submissionId: string; userId: string; status: Submission["status"]; providerStatus: string | null };
+
+export async function findSubmissionByJob(provider: string, jobId: string): Promise<ProviderJob | null> {
+  const { data, error } = await serverClient()
+    .from("kyc_submissions")
+    .select("id, user_id, status, provider_status")
+    .eq("provider", provider)
+    .eq("provider_reference", jobId)
+    .maybeSingle();
+  if (error) fail("Finding the check of a provider job", error);
+  return data ? { submissionId: data.id, userId: data.user_id, status: data.status, providerStatus: data.provider_status } : null;
+}
+
+/** The provider's verdict, for the reviewer. Staff still decide (decision 17). */
+export async function saveProviderVerdict(
+  submissionId: string,
+  verdict: { status: string; reason: string | null; result: Record<string, unknown> },
+): Promise<void> {
+  const { error } = await serverClient()
+    .from("kyc_submissions")
+    .update({
+      provider_status: verdict.status,
+      provider_reason: verdict.reason,
+      provider_result: verdict.result,
+      provider_checked_at: new Date().toISOString(),
+    })
+    .eq("id", submissionId);
+  if (error) fail("Saving the provider's verdict", error);
+}
+
+/* ── webhook_events ──────────────────────────────────────────────────────── */
+
+/** Keeps a provider's message once. "duplicate": we already have it (providers resend). */
+export async function recordWebhookEvent(
+  provider: string,
+  eventKey: string,
+  payload: Record<string, unknown>,
+): Promise<"new" | "duplicate"> {
+  const { error } = await serverClient().from("webhook_events").insert({ provider, event_key: eventKey, payload });
+  if (error?.code === UNIQUE_VIOLATION) return "duplicate";
+  if (error) fail("Keeping the provider's message", error);
+  return "new";
+}
+
+export async function markWebhookProcessed(provider: string, eventKey: string, outcome: string): Promise<void> {
+  const { error } = await serverClient()
+    .from("webhook_events")
+    .update({ processed_at: new Date().toISOString(), outcome })
+    .eq("provider", provider)
+    .eq("event_key", eventKey);
+  if (error) fail("Marking the provider's message done", error);
 }
 
 /* ── Staff: the review queue ─────────────────────────────────────────────── */
@@ -300,6 +394,8 @@ export async function listWaitingSubmissions(): Promise<WaitingSubmission[]> {
 export type SubmissionForReview = Submission & {
   selfieSource: "camera" | "upload" | null;
   submittedAt: string | null;
+  /** The provider's verdict (null with staff review only). */
+  provider: { name: string; status: string | null; reason: string | null; checkedAt: string | null; result: unknown } | null;
   customer: { fullName: string | null; dateOfBirth: string | null; gender: string | null } | null;
 };
 
@@ -307,7 +403,7 @@ export async function readSubmissionForReview(id: string): Promise<SubmissionFor
   const server = serverClient();
   const { data, error } = await server
     .from("kyc_submissions")
-    .select(`${SUBMISSION_COLUMNS}, selfie_source, submitted_at`)
+    .select(`${SUBMISSION_COLUMNS}, selfie_source, submitted_at, provider, provider_status, provider_reason, provider_checked_at, provider_result`)
     .eq("id", id)
     .maybeSingle();
   if (error) fail("Reading the ID check", error);
@@ -322,6 +418,15 @@ export async function readSubmissionForReview(id: string): Promise<SubmissionFor
     ...toSubmission(data as SubmissionRow),
     selfieSource: data.selfie_source,
     submittedAt: data.submitted_at,
+    provider: data.provider
+      ? {
+          name: data.provider,
+          status: data.provider_status,
+          reason: data.provider_reason,
+          checkedAt: data.provider_checked_at,
+          result: data.provider_result,
+        }
+      : null,
     customer: customer
       ? { fullName: customer.full_name, dateOfBirth: customer.date_of_birth, gender: customer.gender }
       : null,

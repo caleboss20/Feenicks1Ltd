@@ -139,12 +139,29 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
 - **Company:** staff can't quietly browse ID cards, and every decision can
   be explained to a regulator.
 
+### ✅ (switched off) Automatic ID check with Smile ID (server side)
+- **User:** after agreeing, Smile ID's live camera takes the selfie inside our
+  screen; they see "We're checking your ID" and carry on. (The screen part
+  isn't built yet: decision 19 and the founder first.)
+- **System:** `KYC_PROVIDER=smileid` with complete settings switches it on;
+  otherwise every check goes to staff as before. Our server makes a
+  15-minute token with the customer's facts bound in, checks the sealed
+  package belongs to that session (once), forwards it to Smile ID, and takes
+  the verdict from Smile ID's own status API when the webhook rings. The
+  reviewer sees the verdict (`clear`, `attention`, `block`, `error`) beside
+  the photos. With Smile ID on, plain selfie uploads are refused.
+- **Company:** a fraud check (genuine card, face match, live person) a person
+  can't do by eye, paid per check; staff still decide until the founder and
+  CEO agree rules for automatic approval. Code: `kyc.smileid.ts` (the only
+  file that talks to Smile ID), `kyc.verification.ts`, migration 6.
+
 ## 3. The guards around everything
 
 ### ✅ `secureRoute` (one front door for every API route)
 - **User:** every request is checked the same way, so no screen is the weak one.
-- **System:** in order: same site only (stops fake-site requests), JSON under
-  16 KB checked by a schema, logged in, two-step, recent PIN if asked, rate
+- **System:** in order: same site only (stops fake-site requests; provider
+  webhooks check a signature instead), JSON under 16 KB checked by a schema
+  (bigger only where a route says so, read after the login checks), logged in, two-step, recent PIN if asked, rate
   limit, then the work. Any surprise error becomes "Something went wrong
   (ref …)", never a success. Answers are never cached.
 - **Company:** a new developer can't forget a check: they get them all by

@@ -1,10 +1,11 @@
 import "server-only";
 
 import { answerSuccess, COMMON_MESSAGES, ExpectedProblem, HTTP_STATUS } from "@/server/platform/http/apiAnswer";
-import { MAX_PHOTO_BYTES, type RateLimitRule } from "@/server/platform/http/secureRoute";
+import { MAX_LARGE_BODY_BYTES, MAX_PHOTO_BYTES, type RateLimitRule } from "@/server/platform/http/secureRoute";
 import { secureRoute } from "@/server/platform/http/secureRouteLive";
 import * as schema from "./kyc.schema";
 import * as service from "./kyc.service";
+import * as verification from "./kyc.verification";
 
 /**
  * KYC routes. Each is a secureRoute (same site, checked input, login,
@@ -32,6 +33,11 @@ const LIMITS = {
   reviewQueue: { max: 120, perSeconds: MINUTE, by: "user" },
   reviewOpen: { max: 60, perSeconds: MINUTE, by: "user" },
   reviewDecide: { max: 60, perSeconds: MINUTE, by: "user" },
+  // Each session is a paid Smile ID token: a few per hour is plenty.
+  cameraSession: { max: 6, perSeconds: HOUR, by: "user" },
+  cameraJob: { max: 6, perSeconds: HOUR, by: "user" },
+  // Smile ID's servers; generous, since it resends and sends one message per job.
+  smileIdWebhook: { max: 300, perSeconds: MINUTE, by: "ip" },
 } as const satisfies Record<string, RateLimitRule>;
 
 const REVIEWERS = ["kyc_reviewer", "admin"] as const;
@@ -136,6 +142,52 @@ export const onboardingFinishedRoute = secureRoute({
   rateLimit: LIMITS.onboarding,
   handle: async ({ user }) => {
     await service.markOnboardingFinished(user!.id);
+    return answerSuccess({});
+  },
+});
+
+/* ── Smile ID (decision 17; only with KYC_PROVIDER=smileid) ─────────────── */
+
+/** POST /api/kyc/smile-id/session { consent: true } → a 15-minute token for Smile ID's camera */
+export const cameraSessionRoute = secureRoute({
+  name: "kyc.smile-id-session",
+  auth: "required",
+  input: schema.cameraSessionInput,
+  rateLimit: LIMITS.cameraSession,
+  handle: async ({ user, requestId }) => answerSuccess({ session: await verification.startCameraSession(user!, factsOf(requestId)) }),
+});
+
+/** POST /api/kyc/smile-id/job { capturedJob }: the sealed selfie package (big body, read after the checks) */
+export const cameraJobRoute = secureRoute({
+  name: "kyc.smile-id-job",
+  auth: "required",
+  input: schema.capturedJobInput,
+  maxBodyBytes: MAX_LARGE_BODY_BYTES,
+  rateLimit: LIMITS.cameraJob,
+  handle: async ({ user, input, requestId }) => {
+    await verification.sendCapturedSelfie(user!.id, input.capturedJob, factsOf(requestId));
+    return answerSuccess({}, HTTP_STATUS.accepted);
+  },
+});
+
+/**
+ * POST /api/webhooks/smile-id: Smile ID's server tells us a job is done.
+ * Not from a browser: no login or same-site check; its signature is checked
+ * first, and the verdict is then asked from Smile ID itself.
+ */
+export const smileIdWebhookRoute = secureRoute({
+  name: "webhooks.smile-id",
+  auth: "none",
+  caller: "provider",
+  input: schema.webhookInput,
+  maxBodyBytes: 64 * 1024,
+  rateLimit: LIMITS.smileIdWebhook,
+  handle: async ({ request, input, requestId }) => {
+    await verification.receiveSmileIdResult(
+      { signature: request.headers.get("response-signature"), timestamp: request.headers.get("response-timestamp") },
+      input,
+      factsOf(requestId),
+    );
     return answerSuccess({});
   },
 });

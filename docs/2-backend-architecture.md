@@ -482,13 +482,21 @@ requested ──(staff check, or automatic under a limit)──▶ approved ─�
 - **Staff** see photos only through links that expire after **60 seconds**,
   and every look is written in the audit log (`ops.kyc-opened`).
 - **The customer's own picture** is shown through a link that lasts an hour.
-- **Later:** an ID-check provider (decision 17, e.g. Smile ID for Ghana Card
-  checks against the NIA record) plugs into `kyc.provider.ts` only.
+- **Smile ID** (decision 17, server side built, off by default): with
+  `KYC_PROVIDER=smileid`, Smile ID's live camera takes the selfie and hands
+  back a sealed package (selfie and 6–8 liveness frames as base64 JPEGs).
+  Our server checks it belongs to the camera session it opened, keeps the
+  selfie in `kyc-documents` for the reviewer, and forwards the package to
+  Smile ID unchanged. The liveness frames are never stored. Smile ID's
+  verdict arrives on `POST /api/webhooks/smile-id` and is fetched from its
+  status API (`kyc.smileid.ts`, `kyc.verification.ts`).
 
 **How an ID check moves:** `collecting` (taking photos) → `pending-review`
 (selfie sent; the customer goes on to their profile, PIN and two-step) →
 `approved` or `rejected` by a `kyc_reviewer` (never their own check, only
-once). Money waits for `approved` (step 4).
+once). With Smile ID, its verdict (`processing` → `clear`, `attention`,
+`block` or `error`) is shown to the reviewer meanwhile; staff still decide.
+Money waits for `approved` (step 4).
 
 ---
 

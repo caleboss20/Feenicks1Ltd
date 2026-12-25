@@ -57,6 +57,8 @@ tags:
     description: Investment goals, ID check, profile, investor risk profile (module kyc)
   - name: ops
     description: Staff only. Reviewing ID checks (module kyc)
+  - name: webhooks
+    description: Called by providers' servers, never by the app (module kyc)
 
 security:
   - session: []
@@ -796,8 +798,9 @@ paths:
       summary: The selfie. The check then waits for review; the account moves to `kyc-profile`.
       description: |
         Every side of the chosen ID must be in first. The server compares the
-        selfie with the ID photo it stored (never one sent by the phone). Today
-        a `kyc_reviewer` decides; later the KYC provider (decision 17).
+        selfie with the ID photo it stored (never one sent by the phone). A
+        `kyc_reviewer` decides. Only with `KYC_PROVIDER=manual`: with Smile ID
+        on, this answers 409 and the selfie comes through `/api/kyc/smile-id/job`.
       x-account-step: [kyc-verify-identity, "and later"]
       x-rate-limit: { max: 10, perSeconds: 3600, by: user }
       x-audit: [kyc.submitted]
@@ -820,11 +823,131 @@ paths:
               example: { ok: false, message: "Please photograph every side of your ID first." }
         "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
         "403": { $ref: "#/components/responses/WrongStep" }
-        "409": { $ref: "#/components/responses/AlreadyChecking" }
+        "409":
+          description: Already checking or verified, or Smile ID is on (the live camera must be used).
+          content:
+            application/json:
+              examples:
+                checking: { value: { ok: false, message: "Your ID is already being checked. We'll let you know when it's done." } }
+                liveCamera: { value: { ok: false, message: "Please take your selfie with the camera in the app." } }
         "413": { $ref: "#/components/responses/PhotoNotAccepted" }
         "415": { $ref: "#/components/responses/PhotoNotAccepted" }
         "429": { $ref: "#/components/responses/TooManyTries" }
         "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/kyc/smile-id/session:
+    post:
+      tags: [kyc]
+      operationId: startCameraSession
+      summary: Opens Smile ID's camera for the open ID check. Only with `KYC_PROVIDER=smileid`.
+      description: |
+        Sent after the customer agrees on the consent screen. The server makes
+        a 15-minute Smile ID token with the customer's email, name, country,
+        document type and our callback bound in (the browser can't change
+        them), and keeps only its SHA-256 fingerprint. Every side of the ID
+        must be in first, and the profile name must be known (decision 19).
+      x-account-step: [kyc-verify-identity, "and later"]
+      x-rate-limit: { max: 6, perSeconds: 3600, by: user }
+      x-audit: [kyc.provider-session-opened]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [consent]
+              properties:
+                consent: { const: true, description: "The customer agreed to the ID check on our consent screen." }
+      responses:
+        "200":
+          description: The camera session. The token works for this session only.
+          content:
+            application/json:
+              example:
+                ok: true
+                session: { token: "eyJhbGciOi…", partnerId: "2290", environment: sandbox, expiresInSeconds: 900 }
+        "400":
+          description: Bad input, sides missing, or no check started.
+          content:
+            application/json:
+              example: { ok: false, message: "Please photograph every side of your ID first." }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "409":
+          description: Already checking or verified, or the profile name isn't known yet.
+          content:
+            application/json:
+              examples:
+                checking: { value: { ok: false, message: "Your ID is already being checked. We'll let you know when it's done." } }
+                profileFirst: { value: { ok: false, message: "Please fill in your profile first." } }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+        "503": { $ref: "#/components/responses/NotAvailable" }
+
+  /api/kyc/smile-id/job:
+    post:
+      tags: [kyc]
+      operationId: sendCapturedSelfie
+      summary: The sealed selfie package from Smile ID's camera. The check then waits; the account moves to `kyc-profile`.
+      description: |
+        The body is Smile ID's "captured job", unchanged (up to 4 MB, read only
+        after the login, two-step and rate-limit checks). Its `smileid-token`
+        must be the one this server made for this check; the session is used
+        up once (a second send answers 409). The selfie is kept for the
+        reviewer; the package goes to Smile ID's `POST /v3/document_verification`.
+        The verdict arrives later on `/api/webhooks/smile-id`.
+      x-account-step: [kyc-verify-identity, "and later"]
+      x-rate-limit: { max: 6, perSeconds: 3600, by: user }
+      x-audit: [kyc.submitted, kyc.provider-refused]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [capturedJob]
+              properties:
+                capturedJob:
+                  type: object
+                  additionalProperties: false
+                  required: [headers, encryptedPackage, packageNonce, packageTag, selfieImage, livenessImages]
+                  properties:
+                    headers:
+                      type: object
+                      additionalProperties: false
+                      required: [smileid-token]
+                      properties:
+                        smileid-source-sdk: { type: string, maxLength: 100 }
+                        smileid-source-sdk-version: { type: string, maxLength: 40 }
+                        smileid-token: { type: string, maxLength: 4000 }
+                    encryptedPackage: { type: string, pattern: "^[0-9a-fA-F]+$" }
+                    packageNonce: { type: string, pattern: "^[0-9a-fA-F]{24}$" }
+                    packageTag: { type: string, pattern: "^[0-9a-fA-F]{32}$" }
+                    selfieImage: { type: string, description: "Base64 JPEG, at most about 700 KB of text." }
+                    livenessImages: { type: array, minItems: 6, maxItems: 8, items: { type: string, description: "Base64 JPEG" } }
+                    frontDocument: { type: string, description: "Base64 JPEG (optional)" }
+                    backDocument: { type: string, description: "Base64 JPEG (optional)" }
+      responses:
+        "202": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/BadInput" }
+        "401": { $ref: "#/components/responses/NotLoggedInOrTwoStep" }
+        "403": { $ref: "#/components/responses/WrongStep" }
+        "409":
+          description: Already checking, or the camera session ended or was used.
+          content:
+            application/json:
+              example: { ok: false, message: "Your camera session has ended. Please take your selfie again." }
+        "413": { $ref: "#/components/responses/BadInput" }
+        "415": { $ref: "#/components/responses/PhotoNotAccepted" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+        "503":
+          description: Smile ID isn't switched on, or it refused the package (take the selfie again).
+          content:
+            application/json:
+              example: { ok: false, message: "We couldn't send your selfie. Please take it again." }
 
   /api/profile:
     put:
@@ -957,6 +1080,12 @@ paths:
                   selfieSource: camera
                   submittedAt: "2026-12-25T10:04:00Z"
                   customer: { fullName: Ama Mensah, dateOfBirth: "1994-03-12", gender: female }
+                  provider:
+                    name: smileid
+                    status: clear
+                    reason: null
+                    checkedAt: "2026-12-25T10:06:00Z"
+                    result: { verdict: clear, message: "Verification passed", reason: null, riskLevel: low, document: { fullName: AMA MENSAH, dateOfBirth: "1994-03-12", idType: IDENTITY_CARD, country: GH, expirationDate: "2031-03-11" } }
                   photos: { front: "https://…signed…", back: "https://…signed…", photoPage: null, selfie: "https://…signed…" }
                   photoLinksExpireInSeconds: 60
         "400": { $ref: "#/components/responses/BadInput" }
@@ -1012,6 +1141,51 @@ paths:
               example: { ok: false, message: "This check was already decided." }
         "429": { $ref: "#/components/responses/TooManyTries" }
         "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  # ── webhooks ──────────────────────────────────────────────────────────────
+  /api/webhooks/smile-id:
+    post:
+      tags: [webhooks]
+      operationId: receiveSmileIdResult
+      summary: Smile ID's server says a job is done. Never called by the app.
+      description: |
+        No login and no same-site check: Smile ID proves itself with the
+        `Response-Signature` header, HMAC-SHA256 of `Response-Timestamp` +
+        partner ID + "sid_request" with our API key, base64. A wrong signature,
+        or a timestamp more than 5 minutes off, answers 401.
+
+        The signature doesn't cover the body, so the verdict is then asked
+        from Smile ID itself (`GET /v3/status/{job_id}`). Each job + verdict is
+        kept once in `webhook_events`; a resent message changes nothing and
+        still answers 200, so Smile ID stops resending. Unknown jobs answer 200
+        too, with nothing changed. Staff still decide the check.
+      security: []
+      x-rate-limit: { max: 300, perSeconds: 60, by: ip }
+      x-audit: [kyc.provider-result]
+      parameters:
+        - { name: Response-Signature, in: header, required: true, schema: { type: string, maxLength: 200 } }
+        - { name: Response-Timestamp, in: header, required: true, schema: { type: string, format: date-time } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "Smile ID's result message (at most 64 KB)." }
+            example:
+              status: clear
+              product: document_verification
+              partner_params: { job_id: job_01h455vb4pex5vsknk084sn02q, user_id: 6f1c2a4e-1b7d-4c55-9a43-2f8f7f0d9b11 }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400": { $ref: "#/components/responses/BadInput" }
+        "401":
+          description: Not signed by Smile ID, or too old.
+          content:
+            application/json:
+              example: { ok: false, message: "This request didn't come from the Feenicks1 app." }
+        "413": { $ref: "#/components/responses/BadInput" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+        "503": { $ref: "#/components/responses/NotAvailable" }
 
 components:
   securitySchemes:

@@ -18,7 +18,9 @@ import {
  * checking around it, in the same order every time:
  *
  *   1. Same site?     changes (POST, PUT, PATCH, DELETE) must come from our own
- *                     site, which blocks other websites forging requests (CSRF)
+ *                     site, which blocks other websites forging requests (CSRF).
+ *                     Exception: `caller: "provider"` (a provider's webhook, e.g.
+ *                     Smile ID's server), which proves itself with a signature instead
  *   2. Input          the body must be JSON, small, and match the route's zod schema
  *   3. Who is it?     the logged-in user, from the secure session cookie
  *   4. Two-step?      ON BY DEFAULT for every logged-in route: a user who turned on
@@ -30,7 +32,8 @@ import {
  *   7. Rate limit     at most N tries in a time window, per user or per IP address
  *   8. Photo          (option `photo`) only now, after all the checks above, is a
  *                     photo upload read: at most `maxBytes`, and really a JPEG, PNG
- *                     or WebP (by its first bytes, never its name)
+ *                     or WebP (by its first bytes, never its name). A big JSON body
+ *                     (option `maxBodyBytes` above 16 KB) is also read only now
  *   9. Do the work    the route's own `handle` function
  *  10. Errors         expected problems → their plain message; anything else →
  *                     "Something went wrong (ref K7Q2M9XD)", details only in our logs
@@ -60,6 +63,13 @@ export const RECENT_PIN_SECONDS = 5 * 60;
  * bodies over 4.5 MB anyway.
  */
 export const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
+
+/**
+ * Largest JSON body any route may accept (option `maxBodyBytes`): 4 MB, under
+ * Vercel's 4.5 MB limit. Only for routes that carry pictures as text (base64),
+ * e.g. the Smile ID selfie with its liveness frames.
+ */
+export const MAX_LARGE_BODY_BYTES = 4 * 1024 * 1024;
 
 /** Staff roles (docs/2-backend-architecture.md, 2.6), as stored in the staff_roles table. */
 export type StaffRole = "support" | "kyc_reviewer" | "finance_maker" | "finance_checker" | "admin";
@@ -110,6 +120,19 @@ export type SecureRouteOptions<Input> = {
   name: string;
   /** "required": only logged-in users. "none": anyone (keep these few and harmless). */
   auth: "required" | "none";
+  /**
+   * Who calls it. "browser" (the default): our own site, so changes must pass
+   * the same-site check. "provider": another company's server calling our
+   * webhook (e.g. Smile ID). It skips the same-site check, so the route MUST
+   * check the provider's signature itself before doing anything. Needs auth "none".
+   */
+  caller?: "browser" | "provider";
+  /**
+   * Largest JSON body, in bytes. Default 16 KB (MAX_BODY_BYTES). Above that
+   * (up to MAX_LARGE_BODY_BYTES) the body is read only after login, two-step,
+   * staff and rate-limit checks, so nobody can make us read megabytes for free.
+   */
+  maxBodyBytes?: number;
   /**
    * Two-step check, on by default when auth is "required": if the user has
    * turned on two-step login (an authenticator app), this session must have
@@ -172,16 +195,28 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
     if (options.photo && options.photo.maxBytes > MAX_PHOTO_BYTES) {
       throw new Error(`secureRoute ${options.name}: photo.maxBytes is above MAX_PHOTO_BYTES.`);
     }
+    if (options.caller === "provider" && options.auth !== "none") {
+      throw new Error(`secureRoute ${options.name}: a provider webhook has no logged-in user (auth "none").`);
+    }
+    const bodyLimit = options.maxBodyBytes ?? MAX_BODY_BYTES;
+    if (bodyLimit > MAX_LARGE_BODY_BYTES || (options.maxBodyBytes !== undefined && (!options.input || options.photo))) {
+      throw new Error(`secureRoute ${options.name}: maxBodyBytes needs a JSON input and can't be above MAX_LARGE_BODY_BYTES.`);
+    }
+    // A big body is read last, after the checks; a provider's body is small and read first.
+    const readsBodyLate = bodyLimit > MAX_BODY_BYTES && options.caller !== "provider";
     const checksTwoStep = options.auth === "required" && options.twoStep !== "not-checked";
     return async (request, routeContext) => {
       const requestId = newReference();
       try {
         const isChange = CHANGING_METHODS.has(request.method.toUpperCase());
-        if (isChange) assertSameOrigin(request);
+        if (isChange && options.caller !== "provider") assertSameOrigin(request);
 
-        // A photo upload's fields are read later, after the login and rate-limit checks,
-        // so nobody can make us read megabytes without being logged in.
-        let input = options.input && !options.photo ? await readInput(request, options.input) : (undefined as Input);
+        // A photo upload's fields (and any big body) are read later, after the login and
+        // rate-limit checks, so nobody can make us read megabytes without being logged in.
+        let input =
+          options.input && !options.photo && !readsBodyLate
+            ? await readInput(request, options.input, bodyLimit)
+            : (undefined as Input);
 
         // Look up the session only when it's needed: public routes (like /api/health)
         // must keep working even before the backend is set up.
@@ -225,6 +260,8 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
           }
         }
 
+        if (readsBodyLate && options.input) input = await readInput(request, options.input, bodyLimit);
+
         let photo: UploadedPhoto | null = null;
         if (options.photo) {
           const upload = await readPhotoUpload(request, options.photo, options.input);
@@ -246,8 +283,8 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
 /**
  * CSRF protection: browsers always send an Origin header with fetch POSTs,
  * and another website can't fake it. It must match our own address.
- * (Provider webhooks don't come from a browser; they get their own route
- * type with signature checks instead, in build step 4.)
+ * (Provider webhooks don't come from a browser: `caller: "provider"` routes
+ * skip this and check the provider's signature instead.)
  */
 function assertSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
@@ -257,19 +294,22 @@ function assertSameOrigin(request: Request): void {
 }
 
 /** Reads the JSON body safely: right type, small enough, valid JSON, and matching the schema. */
-async function readInput<Input>(request: Request, schema: z.ZodType<Input>): Promise<Input> {
+async function readInput<Input>(request: Request, schema: z.ZodType<Input>, limit = MAX_BODY_BYTES): Promise<Input> {
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("application/json")) {
     throw new ExpectedProblem(HTTP_STATUS.unsupportedMediaType, COMMON_MESSAGES.badInput);
   }
   const declaredLength = Number(request.headers.get("content-length") ?? "0");
-  if (declaredLength > MAX_BODY_BYTES) {
+  if (declaredLength > limit) {
     throw new ExpectedProblem(HTTP_STATUS.payloadTooLarge, COMMON_MESSAGES.badInput);
   }
-  // The declared length can lie, so the real size is checked too.
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
-    throw new ExpectedProblem(HTTP_STATUS.payloadTooLarge, COMMON_MESSAGES.badInput);
+  // The declared length can lie, so read at most `limit` bytes ourselves.
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(await readAtMost(request, limit));
+  } catch (error) {
+    if (error instanceof ExpectedProblem) throw new ExpectedProblem(HTTP_STATUS.payloadTooLarge, COMMON_MESSAGES.badInput);
+    throw new ExpectedProblem(HTTP_STATUS.badRequest, COMMON_MESSAGES.badInput);
   }
 
   let body: unknown;

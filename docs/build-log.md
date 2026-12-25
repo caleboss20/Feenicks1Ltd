@@ -7,6 +7,57 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: Smile ID, server side (migration 6), switched off
+
+- **What:** the server half of the automatic ID check, waiting behind
+  `KYC_PROVIDER=smileid` (default `manual`, so nothing changes today):
+  - settings check: Smile ID switches on only with a partner ID, an API key,
+    `SMILE_ID_ENV` and a public https site address; production refuses the
+    sandbox; anything wrong → staff review, with a warning (`serverConfig.ts`);
+  - `kyc.smileid.ts`, the only file that talks to Smile ID: session token,
+    forwarding the sealed package, reading a job's verdict, checking the
+    webhook signature, summarising a result message;
+  - `kyc.verification.ts`: the three steps (camera session, sealed package,
+    result) with the audit lines `kyc.provider-session-opened`,
+    `kyc.submitted`, `kyc.provider-refused`, `kyc.provider-result`;
+  - routes `POST /api/kyc/smile-id/session`, `POST /api/kyc/smile-id/job`
+    (up to 4 MB), `POST /api/webhooks/smile-id` (signed by Smile ID);
+  - `secureRoute` options `caller: "provider"` (webhooks: no same-site check,
+    signature instead) and `maxBodyBytes` (big bodies read after login);
+  - reviewers see Smile ID's verdict in `GET /api/ops/kyc/{id}`;
+  - migration 6 (approved by the founder, pushed, 6/6 match online): verdict
+    and camera-session columns on `kyc_submissions`, a unique job id,
+    `webhook_events` (RLS on, no user rights, server key only).
+- **OWASP risks handled, in simple words:**
+  - A01: customers can't see Smile ID's verdict or the session; a camera
+    session belongs to one check and works once;
+  - A02: Smile ID can't be switched on half set up; the API key stays on the
+    server; the test system can't be used in production;
+  - A05: the sealed package must have exactly Smile ID's fields and headers,
+    within size limits;
+  - A06: with Smile ID on, plain selfie uploads are refused (no skipping the
+    live-person check); the email, name, country and document are bound into
+    the token on the server;
+  - A08: the webhook is checked by signature and age, and the verdict is
+    asked from Smile ID itself because the signature doesn't cover the body;
+    each job + verdict counts once;
+  - A10: Smile ID calls give up after 10 seconds; a refused package means a
+    new selfie, never a silent pass.
+- **Found on the way:** part 6, A0d–A0g and B5. New open decision 19: Smile ID
+  needs the name when the selfie is sent, but our profile step comes after.
+- **Checks:** typecheck and lint clean; `npm test` passes (new:
+  `kyc.smileid.test.ts`, 4 settings tests, 6 `secureRoute` tests; the API
+  contract test caught the three undocumented routes until the docs were
+  written); Redocly lint valid; 4 new `check:rls` checks written, not run yet
+  (they write to the live project). Not yet tested against Smile ID itself:
+  needs sandbox keys.
+- **Checklist (part 3):** 1 ✅ secureRoute, schema, rate limit on every new
+  route · 2 ✅ RLS on `webhook_events`, checks written · 3 n/a · 4 n/a (no
+  money) · 5 ✅ a resent webhook changes nothing · 6 ✅ fails closed · 7 ✅ key
+  server-only, no images or tokens in logs or the database · 8 ✅ docs.
+
+---
+
 ## 25 Dec 2026: founder decides the selfie step (Smile ID standard, strict mode)
 
 - **What:** recorded in part 4 (Decided): the selfie step will use Smile ID's

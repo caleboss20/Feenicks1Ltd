@@ -9,7 +9,7 @@ import { writeAudit } from "@/server/platform/audit/auditLog";
 import { ExpectedProblem, HTTP_STATUS } from "@/server/platform/http/apiAnswer";
 import type { AuthenticatedUser, UploadedPhoto } from "@/server/platform/http/secureRoute";
 import { advanceAccountStep, readMyAccount, readStepOf } from "@/server/modules/identity";
-import { kycProvider } from "./kyc.provider";
+import { smileIdSettings } from "./kyc.provider";
 import * as repository from "./kyc.repository";
 import {
   avatarPath,
@@ -52,11 +52,15 @@ export const KYC_MESSAGES = {
   notWaiting: "This check was already decided.",
   checkNotFound: "We couldn't find this check.",
   ownCheck: "You can't review your own ID check.",
+  useLiveCamera: "Please take your selfie with the camera in the app.",
+  profileFirst: "Please fill in your profile first.",
+  selfieAgain: "We couldn't send your selfie. Please take it again.",
+  sessionEnded: "Your camera session has ended. Please take your selfie again.",
 } as const;
 
 export type RequestFacts = { requestId: string };
 
-async function requireStep(userId: string, allowed: (step: AccountStep) => boolean): Promise<AccountStep> {
+export async function requireStep(userId: string, allowed: (step: AccountStep) => boolean): Promise<AccountStep> {
   const step = await readStepOf(userId);
   if (!allowed(step)) throw new ExpectedProblem(HTTP_STATUS.forbidden, KYC_MESSAGES.wrongStep);
   return step;
@@ -115,12 +119,16 @@ export async function addIdPhoto(userId: string, document: IdentityDocumentId, p
 }
 
 /**
- * The selfie completes the check: it goes to the provider (none yet) and waits
- * for staff. The customer carries on with their profile meanwhile; money waits
- * for an approved check.
+ * Staff review only (KYC_PROVIDER=manual): the selfie completes the check and
+ * waits for staff. With Smile ID the selfie comes through kyc.verification.ts.
+ * The customer carries on with their profile meanwhile; money waits for an
+ * approved check.
  */
 export async function addSelfie(userId: string, source: "camera" | "upload", photo: UploadedPhoto, facts: RequestFacts) {
   await requireStep(userId, mayVerifyIdentityAt);
+  // With Smile ID on, the selfie must come through its live camera (strict mode,
+  // no uploads): a plain photo here would skip the liveness check.
+  if (smileIdSettings()) throw new ExpectedProblem(HTTP_STATUS.conflict, KYC_MESSAGES.useLiveCamera);
   const open = await collectingSubmission(userId);
   if (missingParts(open.document, open.paths).length > 0) {
     throw new ExpectedProblem(HTTP_STATUS.badRequest, KYC_MESSAGES.missingPhotos);
@@ -131,31 +139,17 @@ export async function addSelfie(userId: string, source: "camera" | "upload", pho
     throw new ExpectedProblem(HTTP_STATUS.conflict, KYC_MESSAGES.alreadyChecking);
   }
 
-  const outcome = await kycProvider.check({
-    submissionId: open.id,
-    userId,
-    document: open.document,
-    photoPaths: {
-      front: open.paths.front ?? undefined,
-      back: open.paths.back ?? undefined,
-      photoPage: open.paths["photo-page"] ?? undefined,
-      selfie: path,
-    },
-    selfieSource: source,
-  });
-  if (outcome.kind === "checked") await repository.saveProviderResult(open.id, outcome);
-
   await advanceAccountStep(userId, "kyc-profile");
   await writeAudit({
     action: "kyc.submitted",
     actor: asUser(userId),
     target: { type: "kyc-submission", id: open.id },
     requestId: facts.requestId,
-    details: { document: open.document, selfieSource: source, provider: kycProvider.name },
+    details: { document: open.document, selfieSource: source, provider: "manual" },
   });
 }
 
-async function collectingSubmission(userId: string) {
+export async function collectingSubmission(userId: string) {
   const open = await repository.readOpenSubmission(userId);
   if (!open) throw new ExpectedProblem(HTTP_STATUS.badRequest, KYC_MESSAGES.noCheckStarted);
   if (open.status === "pending-review") throw new ExpectedProblem(HTTP_STATUS.conflict, KYC_MESSAGES.alreadyChecking);
@@ -274,6 +268,7 @@ export async function openForReview(staffId: string, submissionId: string, facts
     selfieSource: submission.selfieSource,
     submittedAt: submission.submittedAt,
     customer: submission.customer,
+    provider: submission.provider,
     photos: { front, back, photoPage, selfie },
     photoLinksExpireInSeconds: repository.STAFF_PHOTO_LINK_SECONDS,
   };

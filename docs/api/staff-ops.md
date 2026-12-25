@@ -44,6 +44,10 @@ One check. `{id}` must be a UUID (`400` otherwise).
   "id": "6f1c2a4e-…", "status": "pending-review", "document": "ghana-card", "nationality": "GH",
   "selfieSource": "camera", "submittedAt": "2026-12-25T10:04:00Z",
   "customer": { "fullName": "Ama Mensah", "dateOfBirth": "1994-03-12", "gender": "female" },
+  "provider": { "name": "smileid", "status": "clear", "reason": null, "checkedAt": "2026-12-25T10:06:00Z",
+    "result": { "verdict": "clear", "message": "Verification passed", "reason": null, "riskLevel": "low",
+      "document": { "fullName": "AMA MENSAH", "dateOfBirth": "1994-03-12", "idType": "IDENTITY_CARD",
+        "country": "GH", "expirationDate": "2031-03-11" } } },
   "photos": { "front": "https://…", "back": "https://…", "photoPage": null, "selfie": "https://…" },
   "photoLinksExpireInSeconds": 60 } }
 ```
@@ -53,6 +57,12 @@ One check. `{id}` must be a UUID (`400` otherwise).
   date of birth with the card once it is.
 - `selfieSource: "upload"` means the selfie was chosen from the gallery, not
   taken live: look more carefully.
+- `provider` is `null` with staff review only. With Smile ID it holds its
+  verdict: `processing` (not back yet), `clear`, `attention` (look carefully),
+  `block` (suggest rejecting: face mismatch, spoof, fraud) or `error` (images
+  unusable: ask the customer to retake). `status` comes from Smile ID's own
+  status API; `result.reason` and `result.document` come from its message and
+  are notes, not the verdict. **You still decide.**
 
 | Status | Message |
 |---|---|
@@ -86,3 +96,25 @@ Decided **once**, in one database step (`review_kyc_submission`), which
 checks again: the role, that the check is waiting, that it isn't the
 reviewer's own. A rejected customer may start a new check. Telling them is
 decision 18 (no screen yet).
+
+---
+
+## `POST /api/webhooks/smile-id`
+
+> **In simple words:** Smile ID's server calls this when it has finished a
+> job. It is not called by the app or by staff.
+
+- **No login, no same-site check.** Smile ID proves itself with the
+  `Response-Signature` header: HMAC-SHA256 of `Response-Timestamp` + our
+  partner ID + `"sid_request"`, keyed with our API key, base64. Wrong
+  signature, or a timestamp more than 5 minutes off → `401`.
+- The signature doesn't cover the body, so the server then **asks Smile ID
+  for the verdict** (`GET /v3/status/{job_id}`) and never trusts the body's
+  `status`.
+- Each job + verdict is kept **once** in `webhook_events` (Smile ID resends
+  up to 3 times, in any order). Resends and unknown jobs answer `200` with
+  nothing changed, so Smile ID stops resending.
+- At most 64 KB, 300 a minute per IP. Smile ID waits 35 seconds for an
+  answer; our calls to Smile ID give up after 10 seconds.
+- Audit: `kyc.provider-result` (actor `system`).
+

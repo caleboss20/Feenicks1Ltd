@@ -18,10 +18,13 @@
 | **Authenticator app** | An app such as Google Authenticator that shows a new 6-digit code every 30 seconds, used for two-step login (see TOTP) |
 | **Authorization** | Deciding what you're allowed to do once we know who you are |
 | **Backend** | The part of the app that runs on our server: data, rules, money |
+| **Base64** | A way to write a picture (or any file) as plain letters and digits, so it can travel inside JSON. About a third bigger than the file |
 | **bigint** | A database column type for very large whole numbers. We store pesewas in it |
 | **Bucket** | A folder in Supabase Storage with its own access rules |
+| **Captured job** | What Smile ID's camera hands back after the selfie: the selfie, the liveness frames and a sealed package, which our server forwards to Smile ID unchanged |
 | **CODEOWNERS** | A GitHub file that names who must review changes to each folder |
 | **Clickjacking** | Showing our page invisibly inside another site so the user clicks our buttons without knowing |
+| **Consent screen** | The screen where the customer agrees to the ID check before the camera opens. The time they agreed is sent to Smile ID and kept |
 | **Contract test** | A test that checks two things that must agree still agree. Ours fails if a route exists without API docs, or the docs describe a route that doesn't exist |
 | **Cookie** | A small piece of data the browser keeps and sends back to our server with each request |
 | **CSP (Content Security Policy)** | A header that tells the browser which scripts and sources a page may use |
@@ -46,7 +49,9 @@
 | **Idempotency** | Doing the same request twice has the same effect as doing it once. Stops double credits |
 | **Instrumentation** | A Next.js file (`src/instrumentation.ts`) whose `register` function runs once when the server starts. We use it for the settings check |
 | **Injection** | Tricking a server into running typed text as a command |
+| **JWT** | "JSON Web Token": a signed pass with an expiry time inside, e.g. Smile ID's 15-minute camera-session token |
 | **KYC** | "Know your customer": checking a person's identity (Ghana Card, selfie) before they invest |
+| **KYC_PROVIDER** | Our setting that says who checks IDs: `manual` (a person on staff, the default) or `smileid` |
 | **Ledger** | The list of every money movement. Balances are added up from it |
 | **Liveness check** | Proof that a selfie is a real person in front of the camera, not a photo of a photo or a mask |
 | **localStorage** | Storage inside the browser on one device. Anyone using that device can read and change it |
@@ -75,23 +80,27 @@
 | **Rate limit** | A cap on tries in a time, e.g. 5 log-ins a minute |
 | **Reconciliation** | Comparing our records with the bank's or provider's every day to catch any difference |
 | **Remembered device** | A browser where two-step was passed with "Remember this device" ticked: it skips the code for 30 days, thanks to a sealed cookie |
+| **Replay** | Sending a real message again later to make it count twice. Stopped with timestamps that expire and "each message only once" |
 | **RLS (row-level security)** | Rules inside Postgres that decide which rows each user can see or change |
 | **Route group** | A Next.js folder in brackets, like `(auth)`, that groups pages without appearing in the URL |
 | **Repository (code)** | The one file in a module that reads and writes its database tables. (Not the same as a GitHub repository) |
 | **Salt** | Random data added to a password before hashing, so two equal passwords get different hashes |
 | **Salt** | Random data added to each PIN or password before hashing, so two people with the same PIN get different hashes |
 | **SameSite** | A cookie setting that stops other websites from sending our cookie with their requests |
+| **Sandbox** | A provider's test system with test keys and test identities. Nothing real happens and nothing is paid |
 | **Secure by default** | The safe choice is what you get without asking. A route has to opt out of a check, never opt in |
 | **Service file** | A `…Service.ts` file: the only place screens ask for data |
 | **Service role** | Supabase's name for our server's secret key. It skips row-level security, so it gets only the table rights its code needs |
 | **Service role key** | Supabase's master key that skips RLS. Server only, never in the phone |
 | **Session** | The "you're logged in" pass a server gives after a correct login |
 | **Signed URL** | A link to a private file that works only for a few minutes |
+| **Smile ID** | The company that checks our customers' IDs and selfies (decision 17) |
 | **Supabase** | A hosted service that gives us Postgres, login (Auth) and file storage |
 | **Supply chain (software)** | The libraries and tools our app depends on. If one is hacked, we can be too |
 | **TOTP** | Time-based one-time password: the 6-digit codes an authenticator app shows, changing every 30 seconds |
 | **TOTP** | Time-based one-time password: the 6-digit code an authenticator app makes from a shared secret and the time |
 | **Trigger (database)** | A rule inside Postgres that runs automatically when a row is added, changed or deleted. Ours refuses any change to the audit log |
+| **Verdict** | Smile ID's answer for a job: `clear`, `attention`, `block` or `error`. Our staff still make the decision |
 | **vitest** | The tool that runs our automatic tests (`npm test`) |
 | **Webhook** | A provider calling our server to tell us something happened, e.g. "payment paid" |
 | **WebAuthn** | The web standard for fingerprint and Face ID login using a key pair |

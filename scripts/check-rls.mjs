@@ -132,10 +132,17 @@ try {
     Boolean((await db.storage.from("kyc-documents").upload(`${kofi.id}/fake.jpg`, new Uint8Array([0xff, 0xd8, 0xff]), { contentType: "image/jpeg" })).error));
   check("Kofi can't make a public link to Ama's ID photo",
     Boolean((await db.storage.from("kyc-documents").createSignedUrl(amaPhotoPath, 60)).error));
+  // Migration 6 (Smile ID): the provider's verdict, the camera session and its messages are server-only.
+  check("Kofi can't read the Smile ID verdict or camera session of his own check",
+    Boolean((await db.from("kyc_submissions").select("provider_status, provider_session_hash, provider_result")).error));
+  check("Kofi can't read Smile ID's messages", refused(await db.from("webhook_events").select("id").limit(1)));
+  check("Kofi can't write a fake Smile ID message",
+    Boolean((await db.from("webhook_events").insert({ provider: "smileid", event_key: "fake", payload: {} })).error));
 
   const anonymous = createClient(url, publishableKey, noSession);
   check("a logged-out visitor can't read profiles", refused(await anonymous.from("profiles").select("user_id").limit(1)));
   check("a logged-out visitor can't read customer details", refused(await anonymous.from("customer_details").select("user_id").limit(1)));
+  check("a logged-out visitor can't read Smile ID's messages", refused(await anonymous.from("webhook_events").select("id").limit(1)));
 } catch (error) {
   check("the check itself ran", false, error instanceof Error ? error.message : String(error));
 } finally {

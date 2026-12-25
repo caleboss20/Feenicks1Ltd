@@ -46,6 +46,7 @@ build"). **Any of them can still be changed**: say so, and the code follows.
 | 5 | Real SMS and email from the start, or the demo "any code" until near launch? Which SMS provider (Hubtel, Arkesel)? | Founder | Accounts |
 | 7 | Do the six staff roles (part 2, 2.6) fit how the company works? | CEO | Staff console |
 | 17 | **Which KYC provider?** Must check the Ghana Card, match the selfie, check liveness, screen sanctions/PEP lists, and sign a data-processing agreement (Data Protection Act). Candidates: Smile ID, Youverify, Dojah, Prembly, Uqudo. **Recommended (25 Dec 2026): Smile ID**, Document Verification + AML. **Selfie screen decided by the founder:** Smile ID's camera in strict mode (see Decided, and [17 in detail](#decision-17-in-detail-smile-id) below). Still open: the contract, Ghana access, sandbox keys, consent wording. Until then a person on staff reviews every check | CEO (provider, contract) + founder (selfie screen) | Automatic checks; the code waits in `kyc.provider.ts` |
+| 19 | **When does the customer give their name, for Smile ID?** Smile ID matches the name against the ID and needs it when the selfie is sent, but our profile step ("Fill Your Profile", with the name) comes *after* the selfie. Options: (a) move the profile step before the ID check; (b) a short "your name as on the ID" field on the consent screen; (c) take the name Smile ID reads from the ID and confirm it in the profile. Each is a screen or flow change for the founder. Until then the camera-session route answers "Please fill in your profile first." (fail closed) | Founder | Switching Smile ID on (`KYC_PROVIDER=smileid`) |
 | 18 | **Who are the first `kyc_reviewer`s**, and how is a rejected customer told what to redo? (Today the reason is stored; the app has no screen for it yet: a design change for the founder) | CEO + founder | Rejections before launch |
 | 16 | **Which email sender (SMTP)?** e.g. Resend, Brevo, SendGrid, Amazon SES, Zoho; plus the address emails come from (e.g. `no-reply@<our domain>`), which needs the company's domain. The alternative is Supabase's paid plan | Founder + CEO | **Real mode**: without it, Supabase sends links instead of codes |
 
@@ -113,6 +114,18 @@ build"). **Any of them can still be changed**: say so, and the code follows.
 - The adapter changes from "answer now" to "send now, answer later":
   `kyc.provider.ts` keeps the `job_id`; a new webhook route records the result.
   Staff review stays as the fallback when Smile ID is down.
+
+**Server side built (25 Dec 2026, migration 6), switched off**
+
+The server part is done and waits behind `KYC_PROVIDER=smileid` (default
+`manual`): settings check, camera session route, captured-package route,
+webhook, verdict for the reviewer ([part 8](8-what-each-part-does.md),
+[API](api/account-and-kyc.md#the-selfie-with-smile-id-only-with-kyc_providersmileid)).
+Staff still decide; automatic approval waits for the rules above. Still
+needed before switching it on: sandbox keys, decision 19 (the name), the
+consent screen and Smile ID's camera on the selfie screen (frontend, with the
+founder), and a sandbox test on a Vercel preview (package size against the
+4.5 MB limit, the webhook header names, our ID photos versus their camera).
 
 **Business steps before any code (CEO)**
 

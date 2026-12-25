@@ -98,3 +98,51 @@ describe("assertSafeServerConfig", () => {
     warn.mockRestore();
   });
 });
+
+describe("Smile ID settings (decision 17)", () => {
+  const smile = {
+    KYC_PROVIDER: "smileid",
+    SMILE_ID_PARTNER_ID: "2290",
+    SMILE_ID_API_KEY: "k".repeat(40),
+    NEXT_PUBLIC_SITE_URL: "https://feenicks1.example/",
+  };
+
+  it("stays on staff review unless asked", () => {
+    const config = parseServerConfig({});
+    expect(config.kycProvider).toBe("manual");
+    expect(config.smileId).toBeNull();
+  });
+
+  it("turns on with complete settings, sandbox by default", () => {
+    const config = parseServerConfig(smile);
+    expect(config.kycProvider).toBe("smileid");
+    expect(config.smileId).toMatchObject({
+      partnerId: "2290",
+      environment: "sandbox",
+      callbackUrl: "https://feenicks1.example/api/webhooks/smile-id",
+      privacyPolicyUrl: "https://feenicks1.example/legal/privacy",
+    });
+    expect(config.problems).toEqual([]);
+  });
+
+  it("falls back to staff review when anything is missing or unsafe, without printing the key", () => {
+    for (const broken of [
+      { ...smile, SMILE_ID_API_KEY: "" },
+      { ...smile, SMILE_ID_PARTNER_ID: "0123" },
+      { ...smile, NEXT_PUBLIC_SITE_URL: "http://localhost:3000" },
+      { ...smile, SMILE_ID_ENV: "live" },
+    ]) {
+      const config = parseServerConfig(broken);
+      expect(config.kycProvider).toBe("manual");
+      expect(config.smileId).toBeNull();
+      expect(config.problems.length).toBeGreaterThan(0);
+      expect(config.problems.join(" ")).not.toContain("k".repeat(40));
+    }
+  });
+
+  it("refuses the sandbox in production", () => {
+    const config = parseServerConfig({ ...smile, APP_ENV: "production" });
+    expect(config.smileId).toBeNull();
+    expect(config.problems).toContain("Production must use SMILE_ID_ENV=production.");
+  });
+});
