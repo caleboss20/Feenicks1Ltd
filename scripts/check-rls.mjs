@@ -4,8 +4,8 @@
  * In simple words: makes two throwaway test users, Kofi and Ama, on the
  * online Supabase project, logs in as each through the PUBLIC key (exactly
  * as a hacked phone could), and tries to read or change things it must not.
- * Every try must be refused. The two users are deleted at the end, whatever
- * happens.
+ * Every try must be refused. The two users (and the KYC rows and test photo
+ * made for them) are deleted at the end, whatever happens.
  *
  * It is the same promise as supabase/tests/identity_rls.test.sql (which needs
  * Docker), checked from the outside instead.
@@ -87,11 +87,70 @@ try {
     Boolean((await db.from("audit_log").insert({ action: "fake.line", actor_type: "user", actor_id: kofi.id })).error));
   check("Kofi can't read the rate-limit counters", refused(await db.from("rate_limit_counters").select("key").limit(1)));
 
+  // ── KYC (migration 4). Rows are made with the secret key, as our server would. ──
+  const randomPhone = () => `2${String(randomBytes(4).readUInt32BE() % 100000000).padStart(8, "0")}`;
+  const details = (id) => ({
+    user_id: id, full_name: "Test Person", date_of_birth: "1990-01-01", gender: "female",
+    phone: randomPhone(), digital_address: "GA-123-4567", details_saved_at: new Date().toISOString(),
+  });
+  for (const id of [kofi.id, ama.id]) {
+    const { error } = await admin.from("customer_details").insert(details(id));
+    if (error) throw new Error(`Could not prepare customer details: ${error.message}`);
+  }
+  const { data: amaCheck, error: checkError } = await admin
+    .from("kyc_submissions").insert({ user_id: ama.id, nationality: "GH", document_type: "ghana-card" }).select("id").single();
+  if (checkError) throw new Error(`Could not prepare an ID check: ${checkError.message}`);
+  const { error: riskError } = await admin
+    .from("risk_profiles").insert({ user_id: ama.id, segment: "investor", answers: {}, score: 10, level: "conservative" });
+  if (riskError) throw new Error(`Could not prepare a risk profile: ${riskError.message}`);
+  const amaPhotoPath = `${ama.id}/${amaCheck.id}/id-front.jpg`;
+  const { error: uploadError } = await admin.storage.from("kyc-documents")
+    .upload(amaPhotoPath, new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), { contentType: "image/jpeg" });
+  if (uploadError) throw new Error(`Could not prepare a test photo: ${uploadError.message}`);
+
+  const ownDetails = await db.from("customer_details").select("user_id, full_name");
+  check("Kofi reads exactly one customer-details row, his own",
+    !ownDetails.error && ownDetails.data?.length === 1 && ownDetails.data[0].user_id === kofi.id);
+  check("Kofi can't read Ama's name, phone or address", refused(await db.from("customer_details").select("*").eq("user_id", ama.id)));
+  check("Kofi can read where his own ID checks stand", !(await db.from("kyc_submissions").select("id, status, rejection_reason")).error);
+  check("Kofi can't read Ama's ID check", refused(await db.from("kyc_submissions").select("id").eq("user_id", ama.id)));
+  check("Kofi can't read photo paths, the reviewer or the staff note",
+    Boolean((await db.from("kyc_submissions").select("selfie_path, id_front_path, reviewed_by, review_note")).error));
+  check("Kofi can't read Ama's risk profile", refused(await db.from("risk_profiles").select("id").eq("user_id", ama.id)));
+  check("Kofi can't change his own phone number directly",
+    refused(await db.from("customer_details").update({ phone: randomPhone() }).eq("user_id", kofi.id).select()));
+  check("Kofi can't approve his own ID check by writing it",
+    Boolean((await db.from("kyc_submissions").insert({ user_id: kofi.id, nationality: "GH", document_type: "passport", status: "approved" })).error));
+  check("Kofi can't add a risk profile directly",
+    Boolean((await db.from("risk_profiles").insert({ user_id: kofi.id, segment: "investor", answers: {}, score: 18, level: "aggressive" })).error));
+  check("Kofi can't see who is on staff", refused(await db.from("staff_roles").select("user_id").limit(1)));
+  check("Kofi can't call the review function",
+    Boolean((await db.rpc("review_kyc_submission", { p_submission_id: amaCheck.id, p_reviewer: kofi.id, p_decision: "approved", p_note: null, p_reason: null })).error));
+  check("Kofi can't list Ama's ID photos", refused(await db.storage.from("kyc-documents").list(ama.id)));
+  check("Kofi can't download Ama's ID photo", Boolean((await db.storage.from("kyc-documents").download(amaPhotoPath)).error));
+  check("Kofi can't upload into the ID photo storage",
+    Boolean((await db.storage.from("kyc-documents").upload(`${kofi.id}/fake.jpg`, new Uint8Array([0xff, 0xd8, 0xff]), { contentType: "image/jpeg" })).error));
+  check("Kofi can't make a public link to Ama's ID photo",
+    Boolean((await db.storage.from("kyc-documents").createSignedUrl(amaPhotoPath, 60)).error));
+
   const anonymous = createClient(url, publishableKey, noSession);
   check("a logged-out visitor can't read profiles", refused(await anonymous.from("profiles").select("user_id").limit(1)));
+  check("a logged-out visitor can't read customer details", refused(await anonymous.from("customer_details").select("user_id").limit(1)));
 } catch (error) {
   check("the check itself ran", false, error instanceof Error ? error.message : String(error));
 } finally {
+  // KYC rows block deleting a user (records must be kept), so the test's own rows go first.
+  for (const id of made) {
+    const { data: files } = await admin.storage.from("kyc-documents").list(id);
+    for (const folder of files ?? []) {
+      const { data: inner } = await admin.storage.from("kyc-documents").list(`${id}/${folder.name}`);
+      const paths = (inner ?? []).map((file) => `${id}/${folder.name}/${file.name}`);
+      if (paths.length) await admin.storage.from("kyc-documents").remove(paths);
+    }
+    await admin.from("kyc_submissions").delete().eq("user_id", id);
+    await admin.from("risk_profiles").delete().eq("user_id", id);
+    await admin.from("customer_details").delete().eq("user_id", id);
+  }
   // Up to 3 tries each: a dropped connection must not leave a test user behind.
   for (const id of made) {
     let lastError = null;

@@ -347,7 +347,7 @@ The full plan, grouped by job:
 | Group | Tables | Holds |
 |---|---|---|
 | People | `profiles`, `security_settings`, `devices`, `staff_roles` | name, phone, step reached; PIN hash, 2FA choice; signed-in devices; who is staff |
-| Identity (KYC) | `kyc_submissions`, `kyc_documents`, `investor_profiles`, `terms_acceptances` | ID check status; file paths in Storage; risk result; which terms version was accepted, when |
+| Identity (KYC) | ✅ `customer_details`, `kyc_submissions`, `risk_profiles`, `staff_roles`; 🔜 `terms_acceptances` (step 4) | goals, name, phone, address; each ID check with its photo paths and staff decision; every risk questionnaire; who is staff. Built in step 3 (`src/server/modules/kyc/README.md`) |
 | Products | `packages`, `package_rates` | the four portfolios (moved from code so rates change without an app release); each period's declared rate |
 | Money | `ledger_accounts`, `ledger_entries`, `payments`, `withdrawals`, `returns` | the ledger (2.8); MoMo payments in; withdrawal requests; returns paid |
 | Records | `statements`, `notifications`, `support_requests`, `referrals` | issued statements and letters with their numbers; alerts; messages; invites |
@@ -463,13 +463,32 @@ requested ──(staff check, or automatic under a limit)──▶ approved ─�
 
 ---
 
-## 2.12 Files: ID photos and selfies
+## 2.12 Files: ID photos and selfies (built in step 3)
 
-- Uploaded to a **private** Supabase Storage bucket, in a folder per user.
-- Checked on the server: file type really is JPEG/PNG (by its content, not
-  its name), size limit, image re-encoded to strip hidden data.
-- Shown to staff only through **signed URLs** that expire after a few minutes.
-- Later: an automatic ID check provider (e.g. Smile ID, which reads Ghana Cards).
+> **In simple words:** the phone shrinks each photo, sends it to our server,
+> the server checks it really is a photo and keeps it in a locked store that
+> no app user can open. Staff see it through a link that dies after a minute.
+
+- **On the phone** (`src/lib/shrinkPhoto.ts`): photos are redrawn at most
+  1600 px on the long side as JPEG (about 0.3–1 MB). That keeps uploads under
+  Vercel's 4.5 MB limit and drops hidden details such as the GPS location.
+- **On the server** (`secureRoute` option `photo`): the upload is read only
+  **after** login, two-step and rate limit; at most 3 MB (ID photos) or 512 KB
+  (profile picture); and it must really be a JPEG, PNG or WebP **by its first
+  bytes** (`imageCheck.ts`), never by its name.
+- **Stored** in private buckets `kyc-documents` and `avatars`, in a folder per
+  user, under names we make ourselves (`<user>/<check>/id-front.jpg`). There
+  are no storage rules for users at all, so only our server can read or write.
+- **Staff** see photos only through links that expire after **60 seconds**,
+  and every look is written in the audit log (`ops.kyc-opened`).
+- **The customer's own picture** is shown through a link that lasts an hour.
+- **Later:** an ID-check provider (decision 17, e.g. Smile ID for Ghana Card
+  checks against the NIA record) plugs into `kyc.provider.ts` only.
+
+**How an ID check moves:** `collecting` (taking photos) → `pending-review`
+(selfie sent; the customer goes on to their profile, PIN and two-step) →
+`approved` or `rejected` by a `kyc_reviewer` (never their own check, only
+once). Money waits for `approved` (step 4).
 
 ---
 

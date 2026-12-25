@@ -18,6 +18,7 @@ function fakes(overrides: Partial<SecureRouteDependencies> = {}): SecureRouteDep
     currentUser: async () => KOFI,
     assuranceLevel: async () => ({ current: "aal1" as const, next: "aal1" as const }),
     pinVerifiedAt: async () => null,
+    staffRoles: async () => [],
     takeRateLimitToken: async () => true,
     logUnexpectedError: vi.fn(),
     ...overrides,
@@ -240,6 +241,98 @@ describe("secureRoute: two-step (AAL2) and recent PIN", () => {
 
   it("refuses to build a twoStep or recentPin route without login", () => {
     expect(() => createSecureRoute(fakes())({ name: "example", auth: "none", recentPin: true, handle: ok })).toThrow();
+  });
+});
+
+describe("secureRoute: staff routes", () => {
+  const ok = async () => answerSuccess({});
+  const AAL2 = async () => ({ current: "aal2" as const, next: "aal2" as const });
+  const get = () => new Request(`${SITE}/api/ops/kyc`, { method: "GET" });
+
+  it("lets a reviewer with two-step passed through", async () => {
+    const route = createSecureRoute(fakes({ assuranceLevel: AAL2, staffRoles: async () => ["kyc_reviewer"] }))({
+      name: "ops", auth: "required", staff: ["kyc_reviewer", "admin"], handle: ok,
+    });
+    expect((await route(get())).status).toBe(200);
+  });
+
+  it("refuses a customer, and a staff member with another role", async () => {
+    for (const roles of [[], ["support"]] as const) {
+      const route = createSecureRoute(fakes({ assuranceLevel: AAL2, staffRoles: async () => [...roles] }))({
+        name: "ops", auth: "required", staff: ["kyc_reviewer"], handle: ok,
+      });
+      expect(await json(await route(get()))).toEqual({ status: 403, body: { ok: false, message: COMMON_MESSAGES.staffOnly } });
+    }
+  });
+
+  it("refuses a reviewer who never turned two-step on", async () => {
+    const route = createSecureRoute(fakes({ staffRoles: async () => ["kyc_reviewer"] }))({
+      name: "ops", auth: "required", staff: ["kyc_reviewer"], handle: ok,
+    });
+    expect((await route(get())).status).toBe(403);
+  });
+
+  it("refuses to build a staff route without login, roles or two-step", () => {
+    expect(() => createSecureRoute(fakes())({ name: "x", auth: "none", staff: ["admin"], handle: ok })).toThrow();
+    expect(() => createSecureRoute(fakes())({ name: "x", auth: "required", staff: [], handle: ok })).toThrow();
+    expect(() =>
+      createSecureRoute(fakes())({ name: "x", auth: "required", staff: ["admin"], twoStep: "not-checked", handle: ok }),
+    ).toThrow();
+  });
+});
+
+describe("secureRoute: photo uploads", () => {
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const sideSchema = z.object({ side: z.enum(["front", "back"]) });
+
+  function upload(file: Blob | null, fields: Record<string, string> = {}): Request {
+    const form = new FormData();
+    if (file) form.set("photo", file, "photo.jpg");
+    for (const [name, value] of Object.entries(fields)) form.set(name, value);
+    return new Request(`${SITE}/api/kyc/id-document`, { method: "POST", headers: { origin: SITE }, body: form });
+  }
+
+  const photoRoute = (deps = fakes(), required = true) =>
+    createSecureRoute(deps)({
+      name: "kyc.photo",
+      auth: "required",
+      photo: { maxBytes: 1000, required },
+      input: sideSchema,
+      handle: async ({ input, photo }) => answerSuccess({ side: input.side, type: photo?.type ?? null, size: photo?.bytes.length ?? 0 }),
+    });
+
+  it("accepts a real JPEG with its fields", async () => {
+    expect(await json(await photoRoute()(upload(new Blob([JPEG]), { side: "front" })))).toEqual({
+      status: 200,
+      body: { ok: true, side: "front", type: "image/jpeg", size: JPEG.length },
+    });
+  });
+
+  it("refuses a file that only pretends to be a photo", async () => {
+    const fake = new Blob(["<script>alert(1)</script>"], { type: "image/jpeg" });
+    expect((await photoRoute()(upload(fake, { side: "front" }))).status).toBe(HTTP_STATUS.unsupportedMediaType);
+  });
+
+  it("refuses a photo over the limit, a missing photo and bad fields", async () => {
+    const big = new Uint8Array(2000);
+    big.set(JPEG);
+    expect((await photoRoute()(upload(new Blob([big]), { side: "front" }))).status).toBe(HTTP_STATUS.payloadTooLarge);
+    expect((await photoRoute()(upload(null, { side: "front" }))).status).toBe(HTTP_STATUS.badRequest);
+    expect((await photoRoute()(upload(new Blob([JPEG]), { side: "top" }))).status).toBe(HTTP_STATUS.badRequest);
+  });
+
+  it("lets an optional photo be left out", async () => {
+    const result = await json(await photoRoute(fakes(), false)(upload(null, { side: "back" })));
+    expect(result.body).toEqual({ ok: true, side: "back", type: null, size: 0 });
+  });
+
+  it("doesn't read the upload of someone who isn't logged in", async () => {
+    const result = await photoRoute(fakes({ currentUser: async () => null }))(upload(new Blob([JPEG]), { side: "front" }));
+    expect(result.status).toBe(HTTP_STATUS.unauthorized);
+  });
+
+  it("refuses a JSON body on a photo route", async () => {
+    expect((await photoRoute()(post({ side: "front" }))).status).toBe(HTTP_STATUS.unsupportedMediaType);
   });
 });
 

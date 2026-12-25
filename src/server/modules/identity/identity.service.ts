@@ -492,6 +492,12 @@ export async function completeAccountSetup(userId: string, facts: RequestFacts) 
 /* ── Who is logged in (GET /api/me), lock, forget devices ─────────────── */
 
 /** The logged-in person's own account, for the screens. Nothing secret is read. */
+/** The user's registration step, read as the user (RLS). For other modules (kyc), through index.ts. */
+export async function readStepOf(userId: string): Promise<AccountStep> {
+  return repository.readAccountStep(await repository.userClient(), userId);
+}
+
+/** The identity part of GET /api/me (the route itself is in the kyc module, which adds the profile). */
 export async function readMyAccount(user: { id: string; email: string | null }) {
   const account = await repository.readOwnAccount(await repository.userClient(), user.id, user.email);
   return {

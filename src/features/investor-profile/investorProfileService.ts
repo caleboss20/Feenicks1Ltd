@@ -2,6 +2,8 @@ import { DEMO_DELAY_MS, IS_DEMO_MODE, wait } from "@/config/demoMode";
 import { ROUTES } from "@/config/routes";
 import * as demo from "@/demo/demoAccounts";
 import { notifySessionAccount } from "@/demo/demoNotifications";
+import { postToApi } from "@/lib/apiClient";
+import { refreshCurrentAccount } from "@/features/auth/liveAccount";
 import type { InvestorSegment } from "./investorSegments";
 import {
   RISK_LEVELS,
@@ -33,27 +35,32 @@ export async function saveRiskProfile(
   answers: RiskAnswers,
   segment: InvestorSegment | undefined,
 ): Promise<SaveRiskProfileResult> {
-  // TODO(api): POST /api/investor-profile  { segment, answers } → { level, score }
+  // Live: POST /api/investor-profile  { segment, answers } → { level, score }, worked out
+  //   again on the server, which keeps every questionnaire (src/server/modules/kyc).
   const isComplete = RISK_QUESTIONS.every((question) => answers[question.id] !== undefined);
   if (!isComplete || !segment) return { ok: false, message: "Please answer every question." };
+
+  if (!IS_DEMO_MODE) {
+    const answer = await postToApi<{ level: RiskLevel; score: number }>("/api/investor-profile", { segment, answers });
+    if (!answer.ok) return answer;
+    await refreshCurrentAccount();
+    return { ok: true, level: answer.level, score: answer.score };
+  }
 
   const score = scoreAnswers(answers);
   const level = riskLevelForScore(score);
 
-  if (IS_DEMO_MODE) {
-    await wait(DEMO_DELAY_MS);
-    demo.updateSessionAccount({
-      riskProfile: { level, score, answeredAt: new Date().toISOString(), segment },
-    });
-    notifySessionAccount({
-      kind: "investing",
-      title: `Your investor profile: ${RISK_LEVELS[level].name}`,
-      body: "The portfolios that suit you are marked Best match.",
-      href: ROUTES.investorProfile,
-    });
-    return { ok: true, level, score };
-  }
-  return { ok: false, message: "Something went wrong. Please try again in a moment." };
+  await wait(DEMO_DELAY_MS);
+  demo.updateSessionAccount({
+    riskProfile: { level, score, answeredAt: new Date().toISOString(), segment },
+  });
+  notifySessionAccount({
+    kind: "investing",
+    title: `Your investor profile: ${RISK_LEVELS[level].name}`,
+    body: "The portfolios that suit you are marked Best match.",
+    href: ROUTES.investorProfile,
+  });
+  return { ok: true, level, score };
 }
 
 /**
@@ -63,8 +70,11 @@ export async function saveRiskProfile(
  * Safe to call more than once.
  */
 export async function markOnboardingFinished(): Promise<void> {
-  // TODO(api): POST /api/me/onboarding-finished (stored per account, so it holds on every device)
+  // Live: POST /api/me/onboarding-finished (stored per account, so it holds on every device)
   if (IS_DEMO_MODE) {
     demo.updateSessionAccount({ onboardingFinishedAt: new Date().toISOString() });
+    return;
   }
+  const answer = await postToApi("/api/me/onboarding-finished");
+  if (answer.ok) await refreshCurrentAccount();
 }

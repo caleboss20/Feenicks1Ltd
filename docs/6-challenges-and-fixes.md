@@ -18,6 +18,40 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 
 ## A. Security design: holes found before they shipped
 
+### A0. Our server's key had no rights on any table (found 25 Dec 2026)
+- **Problem:** this Supabase project does not give the secret ("service role")
+  key rights on new tables by itself. Migrations 1 to 4 only granted the
+  database functions, so the server could call those but couldn't read or
+  write any table: saving a PIN, the audit log, staff roles and all of KYC
+  would have failed in real mode ("permission denied", code 42501).
+- **Why nobody saw it:** the unit tests use fakes, and the secret key only
+  arrived on 25 Dec, so real mode had never run.
+- **How we found it:** the privacy check prepares its test rows with the
+  secret key, exactly as the server would, and was refused.
+- **Fix:** migration 5 (`20261225000005_server_access.sql`) grants the server
+  exactly what its code does on each table (least privilege: audit log
+  insert only, risk profiles never updated, staff roles read only). Then the
+  privacy check passed 32/32.
+- **Rule from now on:** every new table's migration includes its own
+  `grant … to service_role` line for what the server does, and the privacy
+  check prepares rows with the secret key so a missing grant fails loudly.
+- **Lesson:** a check that only tests "refused" can pass for the wrong
+  reason. Also test that the right person CAN do the right thing.
+
+### A0b. Uploads read before knowing who is asking
+- **Problem:** `secureRoute` read the body before checking the login. Fine
+  for 16 KB of JSON; for 3 MB photos it would let anyone make us read
+  megabytes for nothing (a cheap way to slow the server).
+- **Fix:** the `photo` option reads the upload only after login, two-step and
+  the rate limit, stops reading as soon as it passes the limit (the declared
+  size can lie), and checks the real type from the first bytes.
+
+### A0c. The phone sent "its" ID photo for the face match
+- **Problem:** the screen's `verifySelfieMatch(selfie, idPhoto, …)` passes the
+  ID photo from the phone. A cheat could send someone else's face twice.
+- **Fix:** live mode never sends it; staff (later the provider) compare the
+  selfie with the ID photo **the server stored**.
+
 ### A1. A password-reset session could have skipped two-step
 - **Problem:** Supabase's reset code logs the person in. If that session went
   into the normal login cookie, anyone who could read the victim's email
@@ -167,6 +201,11 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 
 ---
 
+### B5. Vercel refuses request bodies over 4.5 MB
+- **Problem:** phone photos are often 3–10 MB.
+- **Fix:** the phone shrinks photos to at most 1600 px (about 0.3–1 MB)
+  before sending (`src/lib/shrinkPhoto.ts`); the server refuses over 3 MB.
+
 ## C. Tools, the computer and the network
 
 ### C1. Docker can't run on the founder's computer
@@ -227,6 +266,12 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
   no `$` (`argon2id-fake-1234`). Nothing was deleted.
 
 ---
+
+### C9. Two modules that would have needed each other
+- **Problem:** `/api/me` lived in `identity`, but now must show KYC details;
+  `kyc` already depends on `identity`.
+- **Fix:** `/api/me` moved to `kyc`, which combines both. Dependencies go one
+  way only (part 5, 5.10).
 
 ## D. Process and docs
 

@@ -37,7 +37,6 @@ const LIMITS = {
   pin: { max: 5, perSeconds: 15 * MINUTE, by: "user" },
   authenticatorStart: { max: 5, perSeconds: HOUR, by: "user" },
   setupComplete: { max: 10, perSeconds: MINUTE, by: "user" },
-  me: { max: 120, perSeconds: MINUTE, by: "user" },
   lock: { max: 30, perSeconds: MINUTE, by: "user" },
   forgetDevices: { max: 5, perSeconds: 15 * MINUTE, by: "user" },
   pinResetRequest: { max: 3, perSeconds: HOUR, by: "user" },
@@ -216,14 +215,6 @@ export const completeSetupRoute = secureRoute({
     await service.completeAccountSetup(user!.id, factsOf(request, requestId));
     return answerSuccess({});
   },
-});
-
-/** GET /api/me: the logged-in person's own account (step, two-step method, PIN state). Nothing secret. */
-export const meRoute = secureRoute({
-  name: "account.me",
-  auth: "required",
-  rateLimit: LIMITS.me,
-  handle: async ({ user }) => answerSuccess({ account: await service.readMyAccount(user!) }),
 });
 
 /** POST /api/security/lock: auto-lock; the PIN is needed again. */

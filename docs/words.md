@@ -7,6 +7,7 @@
 |---|---|
 | **AAL1 / AAL2** | Supabase's "assurance level" for a login. AAL1: the password was right. AAL2: the password and a second code were right |
 | **Account enumeration** | Finding out who has an account by watching how a site answers ("no such email"). We answer the same way either way |
+| **AML** | Anti-money laundering: the rules (Ghana's AML Act) that make financial companies know their customers and keep records, so criminal money can't be hidden |
 | **APP_ENV** | Our setting that says which copy of the app is running: `local`, `staging` or `production`. Production is the strictest |
 | **API** | A set of addresses on our server that the app calls to ask for something or to do something, e.g. `POST /api/withdrawals` |
 | **API route** | One of those addresses, written as a small function in `src/app/api/` |
@@ -46,7 +47,9 @@
 | **Injection** | Tricking a server into running typed text as a command |
 | **KYC** | "Know your customer": checking a person's identity (Ghana Card, selfie) before they invest |
 | **Ledger** | The list of every money movement. Balances are added up from it |
+| **Liveness check** | Proof that a selfie is a real person in front of the camera, not a photo of a photo or a mask |
 | **localStorage** | Storage inside the browser on one device. Anyone using that device can read and change it |
+| **Magic bytes** | The first few bytes of a file, which are always the same for each file type. We read them to know a photo is really a photo, whatever its name says |
 | **Maker-checker** | One person prepares a money action, a different person approves it |
 | **Layer** | One level inside a module with one job: routes, schema, service, rules, repository |
 | **MFA** | Multi-factor authentication: Supabase's name for two-step login. A "factor" is one way of proving it's you, such as an authenticator app |
@@ -55,11 +58,13 @@
 | **Module** | One "room" of the backend that owns one part of the business, e.g. `withdrawals` |
 | **Middleware / proxy** | Code that runs before every page or request. Next.js 16 calls it `proxy.ts` |
 | **Migration** | A dated SQL file that creates or changes database tables, kept in the code so every copy of the database matches |
+| **Multipart form** | The way a browser sends a file together with text fields in one request (`multipart/form-data`) |
 | **NAV (net asset value)** | The price of one share (unit) of a fund, worked out every day. GH₵ 1,000 at GH₵ 10 a unit buys 100 units |
 | **Origin header** | A line the browser adds to each request saying which website sent it. Other websites can't fake it, so we use it to block CSRF |
 | **OWASP** | The Open Worldwide Application Security Project, a non-profit that publishes web security guidance |
 | **Parameterised query** | Sending values to the database separately from the command, so they can never be run as code |
 | **PBKDF2** | A hashing method (used in demo mode) that repeats a hash many times to make guessing slow |
+| **PEP** | Politically exposed person: someone with a public role (or their family). AML rules ask for extra care with them |
 | **pesewa** | One hundredth of a cedi. GH₵ 1.00 = 100 pesewas |
 | **pg_cron** | A Postgres add-on that runs jobs on a schedule, e.g. calculating returns |
 | **pgTAP** | A tool for writing tests inside Postgres, e.g. "Kofi can't read Ama's row". Our tests are in `supabase/tests/` |
@@ -76,6 +81,7 @@
 | **SameSite** | A cookie setting that stops other websites from sending our cookie with their requests |
 | **Secure by default** | The safe choice is what you get without asking. A route has to opt out of a check, never opt in |
 | **Service file** | A `…Service.ts` file: the only place screens ask for data |
+| **Service role** | Supabase's name for our server's secret key. It skips row-level security, so it gets only the table rights its code needs |
 | **Service role key** | Supabase's master key that skips RLS. Server only, never in the phone |
 | **Session** | The "you're logged in" pass a server gives after a correct login |
 | **Signed URL** | A link to a private file that works only for a few minutes |

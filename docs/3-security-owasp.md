@@ -33,13 +33,20 @@ route like `/api/ops/withdrawals/approve` himself.
   guards are never trusted. **Two-step is on by default** for every logged-in
   route: a route that forgets to ask still gets the check. Only the route
   where the two-step code is typed opts out.
-- 🔜 Staff routes check the staff role, and money needs maker-checker (two
-  different people).
+- ✅ Staff routes check the staff role (`secureRoute` option `staff`), and
+  staff must have two-step on and passed. KYC review: never your own check,
+  decided once (`review_kyc_submission`). 🔜 Money needs maker-checker (two
+  different people, step 5).
+- ✅ KYC: customers read only their own details, checks and risk profiles,
+  never photo paths, the reviewer or staff notes; ID photos sit in private
+  buckets with no user rules at all; staff see them through 60-second links.
+- ✅ Our server's own key has only the rights its code uses on each table
+  (migration 5), not "all".
 - 🔜 IDs in URLs are random (`WD48291736`), but we never rely on that alone.
 - ✅ Tests that try to read another user's data and must fail.
   `npm run check:rls` (no Docker): two throwaway users log in with the public
-  key and try 16 forbidden things; **all 16 refused** on the online project
-  (25 Dec 2026). The pgTAP version, which needs Docker, is not run yet:
+  key and try forbidden things; **32 of 32 passed** on the online project
+  (25 Dec 2026, incl. KYC tables and ID photo storage). The pgTAP version, which needs Docker, is not run yet:
   `supabase/tests/identity_rls.test.sql` (Kofi can't read Ama's rows, can't
   read any PIN hash, can't change his own step or PIN tries). Run with
   `npx supabase test db --remote`.
@@ -107,8 +114,12 @@ server runs it as a database command. Or script code hidden in a name
 - 🔜 The Supabase client sends values separately from commands
   (parameterised queries), so input is always data, never code.
 - ✅ `secureRoute` checks every input with zod (type, length, allowed
-  values) and refuses bodies over 16 KB or that aren't JSON. 🔜 Each route's
-  own schema as routes are built.
+  values) and refuses bodies over 16 KB or that aren't JSON. Each route has
+  its own schema.
+- ✅ Photo uploads: read only after login and rate limit, at most 3 MB, and
+  really a JPEG, PNG or WebP by their first bytes (`imageCheck.ts`); an SVG or
+  a program renamed ".jpg" is refused. Stored under names we make ourselves,
+  so no "../" tricks.
 - ✅ React escapes text on screen by default, so a name containing
   `<script>` shows as text and never runs.
 
@@ -273,6 +284,10 @@ through leaves money moved but not recorded.
 | A07 | Session cookies: httpOnly, Secure, SameSite; session-only when "Remember me" is off | `src/server/db/sessionCookies.ts`, `supabaseClients.ts`, `proxy.ts` | `sessionCookies.test.ts` |
 | A07 | Password reset can't become a login; logs out every device | `identity.service.ts` | code review; build log 23 Dec |
 | A09 | Audit log that can't be edited or deleted; secrets removed from details | `platform/audit/auditLog.ts`, migration 1 (trigger) | `auditLog.test.ts`; `check:rls` (users can't read or write it) |
+| A01 | Staff-only routes (roles + two-step) | `secureRoute.ts` option `staff`, `secureRouteLive.ts` `staffRoles` | `secureRoute.test.ts` (4 staff tests) |
+| A01 | KYC tables: own rows, limited columns; private buckets; 60-second staff links | migration 4, `kyc.repository.ts` | `check:rls`: 32/32 online, incl. 17 KYC and storage checks |
+| A05 | Photo uploads checked after login, by size and real type | `secureRoute.ts` option `photo`, `imageCheck.ts` | `secureRoute.test.ts` (6 photo tests), `imageCheck.test.ts` |
+| A06 | Risk score and "photos done" worked out on the server; selfie compared with the stored ID photo | `kyc.rules.ts`, `kyc.service.ts` | `kyc.test.ts` |
 | A10 | Fail closed: no secret key → 503; counter unreachable → refuse; unknown two-step level → weakest; bad cookie → not remembered | `rateLimit.ts`, `secureRouteLive.ts`, `trustedDevice.ts` | tests; by hand: routes without the key answered 503 |
 
 ### The founder's rule for every build step (25 Dec 2026)

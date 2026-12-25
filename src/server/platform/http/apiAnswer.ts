@@ -16,7 +16,8 @@ import "server-only";
  */
 
 export type ApiSuccess<Data extends object> = { ok: true } & Data;
-export type ApiFailure = { ok: false; message: string; reference?: string };
+/** `field`: the form field the problem is about (e.g. "phone"), so the screen can show it there. */
+export type ApiFailure = { ok: false; message: string; reference?: string; field?: string };
 export type ApiAnswer<Data extends object> = ApiSuccess<Data> | ApiFailure;
 
 /**
@@ -30,6 +31,8 @@ export class ExpectedProblem extends Error {
     readonly status: number,
     /** Shown to the user as it is, so it must be plain and safe. */
     readonly userMessage: string,
+    /** The form field it is about, if any (e.g. "phone"). */
+    readonly field?: string,
   ) {
     super(userMessage);
     this.name = "ExpectedProblem";
@@ -46,6 +49,8 @@ export const COMMON_MESSAGES = {
   notFromOurApp: "This request didn't come from the Feenicks1 app.",
   twoStepNeeded: "Please confirm it's you with your two-step code, then try again.",
   pinNeeded: "Please enter your PIN, then try again.",
+  staffOnly: "You don't have access to this.",
+  photoNotAccepted: "We couldn't use that photo. Take it again as a JPEG or PNG under 3 MB.",
 } as const;
 
 /** HTTP status codes used by our routes, named so the code reads clearly. */
@@ -55,6 +60,8 @@ export const HTTP_STATUS = {
   badRequest: 400,
   unauthorized: 401,
   forbidden: 403,
+  notFound: 404,
+  conflict: 409,
   payloadTooLarge: 413,
   unsupportedMediaType: 415,
   tooManyRequests: 429,
@@ -75,8 +82,8 @@ export function answerSuccess<Data extends object>(data: Data, status: number = 
   return new Response(JSON.stringify({ ok: true, ...data }), { status, headers: ANSWER_HEADERS });
 }
 
-export function answerFailure(status: number, message: string, reference?: string): Response {
-  const body: ApiFailure = reference ? { ok: false, message, reference } : { ok: false, message };
+export function answerFailure(status: number, message: string, reference?: string, field?: string): Response {
+  const body: ApiFailure = { ok: false, message, ...(reference ? { reference } : {}), ...(field ? { field } : {}) };
   return new Response(JSON.stringify(body), { status, headers: ANSWER_HEADERS });
 }
 

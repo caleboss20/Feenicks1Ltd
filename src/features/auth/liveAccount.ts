@@ -1,4 +1,6 @@
 import { getFromApi } from "@/lib/apiClient";
+import type { InvestorSegment } from "@/features/investor-profile/investorSegments";
+import type { RiskLevel } from "@/features/investor-profile/riskProfileQuestions";
 import { ACCOUNT_STEPS, type AccountStep } from "./accountProgress";
 import type { CurrentAccount, CurrentAccountState } from "./useCurrentAccount";
 
@@ -14,12 +16,13 @@ import type { CurrentAccount, CurrentAccountState } from "./useCurrentAccount";
  * The login lives in an httpOnly cookie, so this file never sees a session or
  * a token. The server sends only the person's own, non-secret details.
  *
- * Details the server doesn't keep yet (name, phone, picture, investor
- * profile, chosen package) come back empty: they arrive with KYC and the
- * profile (build steps 3 and later).
+ * Name, phone, picture, investor profile and "onboarding finished" come from
+ * the KYC module (build step 3). Details the server doesn't keep yet
+ * (username, fingerprint unlock, chosen package) come back empty until their
+ * build steps.
  */
 
-/** What GET /api/me sends (identity.service.ts → readMyAccount). */
+/** What GET /api/me sends (kyc.service.ts → readMe, which adds the profile to identity's part). */
 type MeAnswer = {
   account: {
     email: string | null;
@@ -27,6 +30,13 @@ type MeAnswer = {
     twoFactorMethod: CurrentAccount["twoFactorMethod"];
     /** When the PIN was entered (ms), or null while locked. */
     pinEnteredAt: number | null;
+    fullName: string | null;
+    phone: string | null;
+    /** A link to the private picture that works for an hour. */
+    avatarUrl: string | null;
+    riskLevel: RiskLevel | null;
+    investorSegment: InvestorSegment | null;
+    hasFinishedOnboarding: boolean;
   };
 };
 
@@ -45,18 +55,18 @@ function setState(next: CurrentAccountState) {
 function toCurrentAccount(answer: MeAnswer["account"]): CurrentAccount {
   return {
     email: answer.email ?? "",
-    fullName: null,
-    firstName: null,
+    fullName: answer.fullName ?? null,
+    firstName: answer.fullName?.split(/\s+/)[0] ?? null,
     username: null,
-    phone: null,
-    avatarUrl: null,
+    phone: answer.phone ?? null,
+    avatarUrl: answer.avatarUrl ?? null,
     hasBiometrics: false,
-    riskLevel: null,
+    riskLevel: answer.riskLevel ?? null,
     twoFactorMethod: answer.twoFactorMethod,
-    investorSegment: null,
+    investorSegment: answer.investorSegment ?? null,
     chosenPackageId: null,
     step: (ACCOUNT_STEPS as readonly string[]).includes(answer.step) ? answer.step : "verify-email",
-    hasFinishedOnboarding: false,
+    hasFinishedOnboarding: answer.hasFinishedOnboarding === true,
     isUnlocked: answer.pinEnteredAt !== null,
     unlockedAt: answer.pinEnteredAt,
   };

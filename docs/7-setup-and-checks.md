@@ -117,6 +117,9 @@ raw error.
    `20261226000004_kyc.sql`. Never edit a migration that was already pushed.
 2. Every new table: RLS on, `revoke all` from `anon` and `authenticated`,
    then grant only what users truly need; secret columns get no grant.
+   **And grant our server (`service_role`) exactly what its code does**
+   (e.g. `grant select, insert on … to service_role`): this project gives it
+   nothing by itself (part 6, A0).
 3. A privacy test: add checks to `scripts/check-rls.mjs` (and to
    `supabase/tests/` for pgTAP).
 4. Explain it to the founder in plain words, then
@@ -128,16 +131,29 @@ raw error.
 
 | Command | What it proves | Needs |
 |---|---|---|
-| `npm test` | Rules, guards and services behave, incl. abuse cases (69 tests on 25 Dec 2026) | nothing |
+| `npm test` | Rules, guards and services behave, incl. abuse cases (91 tests on 25 Dec 2026) | nothing |
 | `npm run lint` | Code style and the module border rules (screens can't import the server, etc.) | nothing |
 | `npm run typecheck` | Types line up across the whole app | nothing |
 | `npm run build` | The app builds for production | nothing |
-| `npm run check:rls` | On the **online** project: two throwaway users try 16 forbidden things; all must be refused. Deletes its users after | both Supabase keys in `.env.local`; ask before running (it writes to the live project) |
+| `npm run check:rls` | On the **online** project: two throwaway users try forbidden things (32 checks: accounts, KYC tables, ID photo storage), and some allowed ones must work. Deletes its users and rows after | both Supabase keys in `.env.local`; ask before running (it writes to the live project) |
 | `npx supabase test db --remote` | The same privacy rules, inside the database (pgTAP) | Docker Desktop |
 | Browser, demo mode | Sign-up → 4-box code → log-in still works; no console errors | `npm run dev` |
 
 Then the checklist at the end of [part 3](3-security-owasp.md), and a
 [build-log](build-log.md) entry.
+
+## 7.6b Making someone staff
+
+Until the staff console exists (build step 7), an admin adds roles in the
+Supabase SQL editor. The person needs an account with two-step (authenticator
+app) turned on, or every staff route refuses them:
+
+```sql
+insert into public.staff_roles (user_id, role)
+select id, 'kyc_reviewer' from auth.users where email = 'reviewer@example.com';
+```
+
+Roles: `support`, `kyc_reviewer`, `finance_maker`, `finance_checker`, `admin`.
 
 ## 7.7 Commit and push
 

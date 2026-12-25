@@ -103,6 +103,42 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
   warns never to share it; the code is never in the subject line (it would
   show on a locked phone). Waiting for our own email sender.
 
+## 2b. KYC: proving who the customer is (step 3)
+
+### ✅ Investment goals, ID document, ID photos and selfie
+- **User:** the screens they already know; photos are shrunk on the phone, so
+  uploads are quick on mobile data. They carry on with their profile while
+  the ID is checked.
+- **System:** each step opens only after the one before; photos are checked
+  to be real images and kept in a private store; one open check per person;
+  the server compares the selfie with the ID photo it stored, never one the
+  phone sends.
+- **Company:** the law (AML, SEC Ghana) requires knowing every customer
+  before taking money. Today a person on staff decides; a KYC provider plugs
+  in later without changing anything else.
+
+### ✅ "Fill Your Profile" (one phone number per account)
+- **User:** their name, phone and picture appear in the app.
+- **System:** the same rules as the screen, checked again on the server;
+  the database refuses a phone number used by another account.
+- **Company:** one person, one account, so it's harder to create fake
+  accounts for referral bonuses or to hide money.
+
+### ✅ Investor risk profile, kept forever
+- **User:** portfolios that suit them are marked "Best match".
+- **System:** the score is worked out again on the server; every
+  questionnaire is kept and never edited.
+- **Company:** proof of suitability ("we recommended what fitted their
+  risk"), which regulators ask for.
+
+### ✅ Staff review of ID checks
+- **User:** a real person checks their ID; a rejection comes with a reason.
+- **System:** only `kyc_reviewer` or `admin`, with two-step on; never your
+  own check; decided once; photo links die after 60 seconds; every look and
+  decision is in the audit log.
+- **Company:** staff can't quietly browse ID cards, and every decision can
+  be explained to a regulator.
+
 ## 3. The guards around everything
 
 ### ✅ `secureRoute` (one front door for every API route)
@@ -166,7 +202,6 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
 
 | Part | For the user | For the company |
 |---|---|---|
-| KYC (step 3) | Verify identity once, then invest | Required by law before money moves |
 | Products and investing | See real plans and returns | The core product |
 | Payments (MoMo in) | Deposit from their phone | Money arrives, matched to the right person |
 | Ledger | A balance that always adds up | Every cedi accounted for; corrections are new lines |

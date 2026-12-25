@@ -1,4 +1,3 @@
-import { meRoute } from "@/server/modules/identity";
+import { meRoute } from "@/server/modules/kyc";
 
-/** GET /api/me: see meRoute in src/server/modules/identity/identity.routes.ts. */
 export const GET = meRoute;

@@ -1,7 +1,10 @@
 import { DEMO_DELAY_MS, IS_DEMO_MODE, wait } from "@/config/demoMode";
 import * as demo from "@/demo/demoAccounts";
 import { notifySessionAccount } from "@/demo/demoNotifications";
+import { putToApi, sendFormToApi, type ApiResult } from "@/lib/apiClient";
 import { makeSquareThumbnail } from "@/lib/imageThumbnail";
+import { shrinkPhoto, squarePicture } from "@/lib/shrinkPhoto";
+import { refreshCurrentAccount } from "@/features/auth/liveAccount";
 import type { CountryCode, DocumentSide, IdentityDocumentId } from "./identityDocuments";
 import type { InvestmentGoalId } from "./investmentGoals";
 import type { ProfileValues } from "./profileValidation";
@@ -14,6 +17,11 @@ import type { ProfileValues } from "./profileValidation";
  * account's progress is saved in this browser (src/demo) so a user who
  * logs out can carry on where they left off. The real server records
  * progress itself as it receives each step.
+ *
+ * With demo mode OFF, each call goes to our server (src/server/modules/kyc).
+ * Photos are shrunk first (lib/shrinkPhoto.ts). The ID check then waits for
+ * a person on staff (or, later, the KYC provider); the customer carries on
+ * with their profile meanwhile, and money waits for the approval.
  */
 
 /** `field`: the form field the problem is about, so the screen can show it there. */
@@ -23,24 +31,30 @@ export type KycResult = { ok: true } | { ok: false; message: string; field?: "ph
 export const PHONE_TAKEN_MESSAGE =
   "This number is already registered to another account. Use a different number.";
 
-const SOMETHING_WENT_WRONG: KycResult = {
-  ok: false,
-  message: "Something went wrong. Please try again in a moment.",
-};
+/** The server's answer as a KycResult (keeping `field: "phone"` when it says so). */
+function asKycResult(answer: ApiResult): KycResult {
+  if (answer.ok) return { ok: true };
+  return answer.field === "phone" ? { ok: false, message: answer.message, field: "phone" } : { ok: false, message: answer.message };
+}
+
+/** After a step the server records, ask it again who is here (the step moved on). */
+async function refreshedIfOk(result: KycResult): Promise<KycResult> {
+  if (result.ok) await refreshCurrentAccount();
+  return result;
+}
 
 /**
  * Saves the user's investment goals (used to recommend suitable plans).
  * An empty list means they skipped the question.
  */
 export async function saveInvestmentGoals(goals: InvestmentGoalId[]): Promise<KycResult> {
-  // TODO(api): PUT /api/kyc/investment-goals  { goals }
-  void goals;
+  // Live: PUT /api/kyc/investment-goals  { goals } → step "kyc-verify-identity"
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     demo.advanceSessionStep("kyc-verify-identity");
     return { ok: true };
   }
-  return SOMETHING_WENT_WRONG;
+  return refreshedIfOk(asKycResult(await putToApi("/api/kyc/investment-goals", { goals })));
 }
 
 /** Saves the user's nationality and the ID document they'll verify with. */
@@ -48,14 +62,12 @@ export async function saveResidency(
   nationality: CountryCode,
   identityDocument: IdentityDocumentId,
 ): Promise<KycResult> {
-  // TODO(api): PUT /api/kyc/residency  { nationality, identityDocument }
-  void nationality;
-  void identityDocument;
+  // Live: PUT /api/kyc/residency  { nationality, identityDocument }: starts (or changes) the ID check
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     return { ok: true };
   }
-  return SOMETHING_WENT_WRONG;
+  return asKycResult(await putToApi("/api/kyc/residency", { nationality, identityDocument }));
 }
 
 /** How long the (pretend) scan of one ID side takes in demo mode. */
@@ -70,17 +82,21 @@ export async function verifyIdDocumentSide(
   side: DocumentSide["id"],
   photo: File,
 ): Promise<KycResult> {
-  // TODO(api): POST /api/kyc/id-document (multipart: document, side, photo)
-  //   The server/KYC provider reads the card (OCR) and checks it's genuine.
-  //   Failure example: { ok: false, message: "We couldn't read your card. Retake the photo in good light." }
-  void document;
-  void side;
-  void photo;
+  // Live: POST /api/kyc/id-document (multipart: document, side, photo). The server checks
+  //   it is really an image and stores it privately; a person on staff (later the KYC
+  //   provider) checks the card itself.
   if (IS_DEMO_MODE) {
+    void document;
+    void side;
+    void photo;
     await wait(DEMO_SCAN_MS);
     return { ok: true };
   }
-  return SOMETHING_WENT_WRONG;
+  const form = new FormData();
+  form.set("document", document);
+  form.set("side", side);
+  form.set("photo", await shrinkPhoto(photo), "id.jpg");
+  return asKycResult(await sendFormToApi("/api/kyc/id-document", "POST", form));
 }
 
 /** How long the (pretend) face match takes in demo mode. */
@@ -107,26 +123,26 @@ export async function verifySelfieMatch(
   idPhoto: Blob,
   source: SelfieSource,
 ): Promise<KycResult> {
-  // TODO(api): POST /api/kyc/selfie (multipart: selfie, source). The server
-  //   compares it with the stored ID photo through the KYC provider. For Ghana,
-  //   providers such as Smile ID can also check the face against the NIA
-  //   Ghana Card record. Apply the stricter checks above when source = "upload".
-  //   Failure example: { ok: false, message: "We couldn't match your face to your ID. Retake in good light." }
-  void selfie;
-  void idPhoto;
-  void source;
-  if (IS_DEMO_MODE) {
-    await wait(DEMO_FACE_MATCH_MS);
-    // ID and selfie accepted: next time, carry on from the profile.
-    demo.advanceSessionStep("kyc-profile");
-    notifySessionAccount({
-      kind: "account",
-      title: "ID check complete",
-      body: "Your selfie matched your ID. Thank you for verifying.",
-    });
-    return { ok: true };
+  // Live: POST /api/kyc/selfie (multipart: source, photo). The server compares it with
+  //   the ID photo IT stored (idPhoto is never sent: the phone isn't trusted for that).
+  //   Today a person on staff checks the match; later the KYC provider (decision 17,
+  //   e.g. Smile ID against the NIA Ghana Card record), stricter when source = "upload".
+  if (!IS_DEMO_MODE) {
+    void idPhoto;
+    const form = new FormData();
+    form.set("source", source);
+    form.set("photo", await shrinkPhoto(selfie), "selfie.jpg");
+    return refreshedIfOk(asKycResult(await sendFormToApi("/api/kyc/selfie", "POST", form)));
   }
-  return SOMETHING_WENT_WRONG;
+  await wait(DEMO_FACE_MATCH_MS);
+  // ID and selfie accepted: next time, carry on from the profile.
+  demo.advanceSessionStep("kyc-profile");
+  notifySessionAccount({
+    kind: "account",
+    title: "ID check complete",
+    body: "Your selfie matched your ID. Thank you for verifying.",
+  });
+  return { ok: true };
 }
 
 /** Saves the user's profile details (and optional profile photo). */
@@ -134,12 +150,10 @@ export async function saveProfile(
   profile: ProfileValues,
   photo: Blob | null,
 ): Promise<KycResult> {
-  // TODO(api): PUT /api/profile (multipart: profile fields + optional photo).
-  //   Phone is stored with the +233 prefix; legal name and date of birth are
-  //   checked against the verified ID document on the server.
-  //   One number, one account: a UNIQUE index on the phone column, and a
-  //   409 { field: "phone" } when another account has it (checked on the
-  //   server, never trusted from the browser).
+  // Live: PUT /api/profile (multipart: profile fields + optional photo).
+  //   Phone stored as 9 digits (without +233); the reviewer compares the legal name
+  //   and date of birth with the ID. One number, one account: a UNIQUE index on the
+  //   phone, and 409 { field: "phone" } when another account has it.
   if (IS_DEMO_MODE) {
     await wait(DEMO_DELAY_MS);
     const email = demo.getSessionEmail();
@@ -157,5 +171,13 @@ export async function saveProfile(
     demo.advanceSessionStep("create-pin");
     return { ok: true };
   }
-  return SOMETHING_WENT_WRONG;
+  const form = new FormData();
+  form.set("fullName", profile.fullName);
+  form.set("dateOfBirth", profile.dateOfBirth);
+  form.set("gender", profile.gender);
+  form.set("phone", profile.phone);
+  form.set("digitalAddress", profile.digitalAddress);
+  const picture = photo ? await squarePicture(photo) : null;
+  if (picture) form.set("photo", picture, "picture.jpg");
+  return refreshedIfOk(asKycResult(await sendFormToApi("/api/profile", "PUT", form)));
 }

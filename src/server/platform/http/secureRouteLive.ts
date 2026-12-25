@@ -6,7 +6,7 @@ import { isTrustedDeviceFor, TRUSTED_DEVICE_COOKIE } from "@/server/platform/sec
 import { supabaseAsServer, supabaseAsUser } from "@/server/db/supabaseClients";
 import { takeRateLimitToken } from "@/server/platform/security/rateLimit";
 import { COMMON_MESSAGES, ExpectedProblem, HTTP_STATUS } from "./apiAnswer";
-import { createSecureRoute, type AssuranceLevel, type AuthenticatedUser } from "./secureRoute";
+import { createSecureRoute, type AssuranceLevel, type AuthenticatedUser, type StaffRole } from "./secureRoute";
 
 /**
  * The real `secureRoute`, connected to Supabase. API routes import this one:
@@ -86,6 +86,21 @@ async function pinVerifiedAt(userId: string): Promise<Date | null> {
   return data?.pin_verified_at ? new Date(data.pin_verified_at) : null;
 }
 
+const STAFF_ROLES: readonly StaffRole[] = ["support", "kyc_reviewer", "finance_maker", "finance_checker", "admin"];
+
+/**
+ * The staff roles a user holds. The staff_roles table has no user access at
+ * all, so it is read with the secret key. Unknown roles are ignored; any
+ * error means "no roles" (fail closed).
+ */
+async function staffRoles(userId: string): Promise<StaffRole[]> {
+  const server = supabaseAsServer();
+  if (!server) return [];
+  const { data, error } = await server.from("staff_roles").select("role").eq("user_id", userId);
+  if (error || !data) return [];
+  return data.map((row) => row.role).filter((role): role is StaffRole => STAFF_ROLES.includes(role));
+}
+
 function logUnexpectedError({ reference, route, error }: { reference: string; route: string; error: unknown }) {
   // Only the error's name and message: never request bodies, which can hold
   // passwords, PINs or codes (OWASP A09). A monitoring service replaces this later.
@@ -97,6 +112,7 @@ export const secureRoute = createSecureRoute({
   currentUser,
   assuranceLevel,
   pinVerifiedAt,
+  staffRoles,
   takeRateLimitToken,
   logUnexpectedError,
 });

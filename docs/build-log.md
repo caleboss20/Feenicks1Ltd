@@ -7,6 +7,64 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: build step 3, KYC (the `kyc` module) with staff review
+
+- **What:**
+  - **The `kyc` module** (`src/server/modules/kyc/`, README there): 11
+    routes for investment goals, ID document, ID photos, selfie, profile
+    (one phone per account, picture), investor risk profile, onboarding
+    finished, `GET /api/me` (now with name, phone, picture, risk level), and
+    3 staff routes to list, open and decide ID checks.
+  - **Staff review first** (decision recorded in part 4): every ID check
+    waits for a `kyc_reviewer`. A KYC provider plugs into `kyc.provider.ts`
+    later (decision 17: Smile ID, Youverify, Dojah, Prembly or Uqudo). The
+    customer carries on with profile, PIN and two-step meanwhile; money
+    (step 4) waits for approval.
+  - **`secureRoute` learned two options:** `photo` (checked uploads) and
+    `staff` (roles + two-step). New `imageCheck.ts` reads a photo's real type.
+  - **Screens connected in live mode** (no screen changes): `kycService` and
+    `investorProfileService` call the API; photos are shrunk on the phone
+    first (`src/lib/shrinkPhoto.ts`); `liveAccount.ts` shows the new fields.
+    Demo mode unchanged.
+  - **Migration 4** (`…04_kyc.sql`): `customer_details`, `kyc_submissions`,
+    `risk_profiles`, `staff_roles`, `review_kyc_submission()`, private
+    buckets `kyc-documents` and `avatars`. Pushed after the founder's yes.
+  - **Migration 5** (`…05_server_access.sql`): the privacy check found that
+    our server's key had **no rights on any table** (this project gives none
+    by itself), so real mode would have failed everywhere. Migration 5
+    grants exactly what the code does per table. Pushed after the founder's
+    yes. Story in part 6, A0.
+- **OWASP risks handled:**
+  - **A01 access:** customers read only their own KYC rows and never photo
+    paths, the reviewer or staff notes; ID photos sit in private buckets
+    with no user rules; staff routes need a role **and** two-step; a reviewer
+    can't decide their own check or decide twice; staff photo links die
+    after 60 seconds; the server's own key has only the rights it uses.
+  - **A05 injection / bad input:** every route has a zod schema; photos are
+    read only after login and rate limit, capped at 3 MB while reading, and
+    must be a real JPEG/PNG/WebP by their first bytes; storage names are
+    ours, never the upload's name.
+  - **A06 design:** the server works out the risk score and which photos are
+    done; the face match uses the ID photo the server stored, never one the
+    phone sends; steps open only in order; one open check per customer.
+  - **A09 logging:** every step, every staff look and every decision is in
+    the audit log, without names, phone numbers or photos.
+  - **A04 data:** KYC records can't be deleted with the user (AML keeping);
+    the phone's EXIF (GPS) is dropped when photos are shrunk.
+- **Checklist (part 3):** new routes use `secureRoute` with schema and rate
+  limit ✅; new tables have RLS, select-own, column grants and server grants
+  ✅; privacy check extended and passed ✅; docs and build log updated ✅.
+- **Checked:** 91 tests, lint, typecheck and build pass. `npm run check:rls`
+  on the online project: **32/32 passed**, then 0 test users and 0 KYC rows
+  left. Browser, demo mode: sign-up → goals → "Let's Verify Your Identity",
+  no console errors. Every new route refuses a logged-out caller (401),
+  including a fake photo upload, which isn't even read.
+- **Open:** no screen yet for a rejected ID (decision 18); reviewers compare
+  name and date of birth with the ID by eye until the provider; real mode
+  still needs an email sender (decision 16).
+
+---
+
 ## 25 Dec 2026: Forgot PIN by email on screen, Supabase login settings in code
 
 - **What:**

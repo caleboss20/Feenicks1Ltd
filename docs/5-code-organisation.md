@@ -239,9 +239,28 @@ branch exactly as it was. Below it, the live branch calls the API through
 Demo mode on → nothing changes. Demo mode off → the real server.
 
 **Who is logged in:** `useCurrentAccount` reads the demo store in demo mode,
-and `GET /api/me` (through `liveAccount.ts`) when demo mode is off. The
-server doesn't keep name, phone, picture or investor profile yet, so those
-come back empty until KYC and the profile are built (step 3 and later).
+and `GET /api/me` (through `liveAccount.ts`) when demo mode is off. Since
+step 3 it includes name, phone, picture, risk level and "onboarding
+finished"; username, fingerprint unlock and the chosen package come later.
+
+## 5.10 Build step 3: the second room, `kyc`
+
+| File | What it does |
+|---|---|
+| `src/server/modules/kyc/` | The module: routes, schema, rules, service, repository, provider adapter, tests, README |
+| `src/app/api/kyc/…`, `/api/profile`, `/api/investor-profile`, `/api/me`, `/api/ops/kyc/…` | Thin route files |
+| `src/server/platform/http/secureRoute.ts` | New options: `photo` (checked uploads) and `staff` (roles + two-step) |
+| `src/server/platform/security/imageCheck.ts` | A photo's real type from its first bytes |
+| `src/lib/shrinkPhoto.ts` | Shrinks photos on the phone before upload |
+| `src/lib/apiClient.ts` | Now also `putToApi` and `sendFormToApi` (photo forms), and passes `field` back |
+| `supabase/migrations/20261225000004_kyc.sql` | KYC tables, review function, private buckets |
+| `supabase/migrations/20261225000005_server_access.sql` | What our server's key may do on each table |
+
+**Why `/api/me` moved to `kyc`:** it now shows the profile too. `kyc`
+already depends on `identity` (the step), so `kyc` answers `/api/me` by
+combining `identity.readMyAccount` with its own details. If `identity`
+imported `kyc`, the two rooms would depend on each other, which the border
+rules are there to prevent.
 
 Each step updates these docs and the [build log](build-log.md), and is
 pushed to GitHub.

@@ -26,6 +26,8 @@
 | 25 Dec 2026 | **"Remember this device" for two-step, our own way** (was question 14): a sealed (HMAC-signed), httpOnly, Secure, SameSite=Strict cookie for 30 days, tied to the user, signed with the server-only `TRUSTED_DEVICE_SECRET`. "Sign out of other devices" and a password reset forget every remembered device | Supabase has no such feature; the screen already offers it |
 | 25 Dec 2026 | **Forgot PIN by email code** while there is no SMS provider (was question 15). The code goes to the account's own email, through Supabase Auth; it unlocks the PIN and puts the tries back to 0 | Without it a locked PIN couldn't be reset at all |
 | 25 Dec 2026 | **Forgot PIN says "email"**, in demo and live: "We'll email a 6-digit code to and***ley@gmail.com to confirm it's you." with an envelope picture instead of the text-message bubble | Founder's request; matches what live mode really does |
+| 25 Dec 2026 | **KYC built with staff review first**: every ID check waits for a person with the `kyc_reviewer` role; a KYC provider plugs in later (decision 17). The customer carries on with profile, PIN and two-step while waiting; money waits for approval | Don't block the build on choosing a provider; how many fintechs launch |
+| 25 Dec 2026 | **Terms acceptances move to step 4**, with the packages table: the server must check package rules against real holdings, which only exist with the ledger | Avoids a half check now |
 | 25 Dec 2026 | **Supabase login settings kept in code** (`supabase/config.jsonc`), pushed after a preview and a yes: 6-digit codes, 10 minutes, passwords 8+ with a letter and a number | Reviewable in git; the online project had 8-digit codes |
 | 25 Dec 2026 | **Every build step works through the OWASP Top 10 (2025)**: risks named before coding, guards built as we go, the checklist ticked before committing, and the build log says which risks were handled | The founder's standing rule |
 
@@ -42,6 +44,8 @@ build"). **Any of them can still be changed**: say so, and the code follows.
 | 4 | **Email or phone** as the main login? (Today: email) | Founder + CEO | Accounts (step 2) |
 | 5 | Real SMS and email from the start, or the demo "any code" until near launch? Which SMS provider (Hubtel, Arkesel)? | Founder | Accounts |
 | 7 | Do the six staff roles (part 2, 2.6) fit how the company works? | CEO | Staff console |
+| 17 | **Which KYC provider?** Must check the Ghana Card against the NIA record, match the selfie, check liveness, screen sanctions/PEP lists, and sign a data-processing agreement (Data Protection Act). Candidates: Smile ID, Youverify, Dojah, Prembly, Uqudo. Until then a person on staff reviews every check | CEO | Automatic checks; the code waits in `kyc.provider.ts` |
+| 18 | **Who are the first `kyc_reviewer`s**, and how is a rejected customer told what to redo? (Today the reason is stored; the app has no screen for it yet: a design change for the founder) | CEO + founder | Rejections before launch |
 | 16 | **Which email sender (SMTP)?** e.g. Resend, Brevo, SendGrid, Amazon SES, Zoho; plus the address emails come from (e.g. `no-reply@<our domain>`), which needs the company's domain. The alternative is Supabase's paid plan | Founder + CEO | **Real mode**: without it, Supabase sends links instead of codes |
 
 ## Open: needed before real money

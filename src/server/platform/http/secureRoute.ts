@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { z } from "zod";
+import { detectImageType, type ImageType } from "@/server/platform/security/imageCheck";
 import {
   answerFailure,
   COMMON_MESSAGES,
@@ -23,10 +24,15 @@ import {
  *   4. Two-step?      ON BY DEFAULT for every logged-in route: a user who turned on
  *                     two-step login must have entered their code in this session
  *                     (Supabase "AAL2"). Only the route that checks that code opts out.
- *   5. Recent PIN?    (option `recentPin`) the PIN was entered in the last 5 minutes
- *   6. Rate limit     at most N tries in a time window, per user or per IP address
- *   7. Do the work    the route's own `handle` function
- *   8. Errors         expected problems → their plain message; anything else →
+ *   5. Staff only?    (option `staff`) the user holds one of the listed staff roles, and
+ *                     has two-step turned on AND passed (staff always need it)
+ *   6. Recent PIN?    (option `recentPin`) the PIN was entered in the last 5 minutes
+ *   7. Rate limit     at most N tries in a time window, per user or per IP address
+ *   8. Photo          (option `photo`) only now, after all the checks above, is a
+ *                     photo upload read: at most `maxBytes`, and really a JPEG, PNG
+ *                     or WebP (by its first bytes, never its name)
+ *   9. Do the work    the route's own `handle` function
+ *  10. Errors         expected problems → their plain message; anything else →
  *                     "Something went wrong (ref K7Q2M9XD)", details only in our logs
  *
  * Secure by default: a new route that forgets to ask still gets the two-step
@@ -47,6 +53,23 @@ export const MAX_BODY_BYTES = 16 * 1024;
  * After that, a money action asks for the PIN again.
  */
 export const RECENT_PIN_SECONDS = 5 * 60;
+
+/**
+ * Largest photo a route may accept (option `photo`): 3 MB. The app shrinks
+ * photos before sending them (about 0.3–1 MB), and Vercel refuses request
+ * bodies over 4.5 MB anyway.
+ */
+export const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
+
+/** Staff roles (docs/2-backend-architecture.md, 2.6), as stored in the staff_roles table. */
+export type StaffRole = "support" | "kyc_reviewer" | "finance_maker" | "finance_checker" | "admin";
+
+/** A checked photo upload. */
+export type UploadedPhoto = {
+  bytes: Uint8Array;
+  /** The type found in the file's first bytes, never the one the browser claimed. */
+  type: ImageType;
+};
 
 /** Methods that change something, so they need the same-site check and may carry a body. */
 const CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -70,8 +93,10 @@ export type RateLimitRule = {
 
 export type RouteContext<Input> = {
   request: Request;
-  /** The checked input (from the JSON body), or undefined if the route takes none. */
+  /** The checked input (from the JSON body, or the text fields of a photo upload), or undefined. */
   input: Input;
+  /** The checked photo, on routes with the `photo` option (null if it was optional and not sent). */
+  photo: UploadedPhoto | null;
   /** The logged-in user, or null on routes that don't require login. */
   user: AuthenticatedUser | null;
   /** This request's reference, also used in logs and the audit log. */
@@ -95,7 +120,18 @@ export type SecureRouteOptions<Input> = {
   twoStep?: "aal2-if-enrolled" | "not-checked";
   /** true: the PIN must have been entered in the last 5 minutes (RECENT_PIN_SECONDS). Needs auth "required". */
   recentPin?: boolean;
-  /** The zod schema for the JSON body. Leave out for routes without a body. */
+  /**
+   * Staff-only route: the user must hold one of these roles AND have passed
+   * two-step (staff must turn it on). Needs auth "required".
+   */
+  staff?: StaffRole[];
+  /**
+   * The request is a photo upload (multipart/form-data) with the photo in the
+   * form field "photo" and any other fields checked by `input`. Needs auth
+   * "required". `required: false` lets the photo be left out.
+   */
+  photo?: { maxBytes: number; required: boolean };
+  /** The zod schema for the JSON body (or a photo upload's text fields). Leave out for routes without a body. */
   input?: z.ZodType<Input>;
   rateLimit?: RateLimitRule;
   handle: (context: RouteContext<Input>) => Promise<Response>;
@@ -112,6 +148,8 @@ export type SecureRouteDependencies = {
   assuranceLevel: (userId: string) => Promise<{ current: AssuranceLevel; next: AssuranceLevel }>;
   /** When this user last entered the right PIN, or null if never (or after a reset). */
   pinVerifiedAt: (userId: string) => Promise<Date | null>;
+  /** The staff roles this user holds (none for customers). */
+  staffRoles: (userId: string) => Promise<StaffRole[]>;
   /** The time now, in ms. Tests pass a fixed clock. */
   now?: () => number;
   /** Counts one try; returns false if the limit is reached. */
@@ -125,8 +163,14 @@ export type RouteHandler = (request: Request, routeContext?: unknown) => Promise
 export function createSecureRoute(dependencies: SecureRouteDependencies) {
   return function secureRoute<Input = undefined>(options: SecureRouteOptions<Input>): RouteHandler {
     // A mistake in how the route is written, caught as soon as the file loads.
-    if ((options.twoStep === "aal2-if-enrolled" || options.recentPin) && options.auth !== "required") {
-      throw new Error(`secureRoute ${options.name}: twoStep and recentPin need auth "required".`);
+    if ((options.twoStep === "aal2-if-enrolled" || options.recentPin || options.staff || options.photo) && options.auth !== "required") {
+      throw new Error(`secureRoute ${options.name}: twoStep, recentPin, staff and photo need auth "required".`);
+    }
+    if (options.staff && (options.staff.length === 0 || options.twoStep === "not-checked")) {
+      throw new Error(`secureRoute ${options.name}: a staff route needs at least one role and two-step.`);
+    }
+    if (options.photo && options.photo.maxBytes > MAX_PHOTO_BYTES) {
+      throw new Error(`secureRoute ${options.name}: photo.maxBytes is above MAX_PHOTO_BYTES.`);
     }
     const checksTwoStep = options.auth === "required" && options.twoStep !== "not-checked";
     return async (request, routeContext) => {
@@ -135,7 +179,9 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
         const isChange = CHANGING_METHODS.has(request.method.toUpperCase());
         if (isChange) assertSameOrigin(request);
 
-        const input = options.input ? await readInput(request, options.input) : (undefined as Input);
+        // A photo upload's fields are read later, after the login and rate-limit checks,
+        // so nobody can make us read megabytes without being logged in.
+        let input = options.input && !options.photo ? await readInput(request, options.input) : (undefined as Input);
 
         // Look up the session only when it's needed: public routes (like /api/health)
         // must keep working even before the backend is set up.
@@ -150,6 +196,16 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
           // Two-step turned on but not done in this session → no. Unknown level → no (fail closed).
           if (level.current === null || (level.next === "aal2" && level.current !== "aal2")) {
             throw new ExpectedProblem(HTTP_STATUS.unauthorized, COMMON_MESSAGES.twoStepNeeded);
+          }
+        }
+
+        if (options.staff) {
+          const level = await dependencies.assuranceLevel(user!.id);
+          const roles = await dependencies.staffRoles(user!.id);
+          // Staff must have two-step ON and passed: "if enrolled" isn't enough for them.
+          const hasRole = roles.some((role) => options.staff!.includes(role));
+          if (!hasRole || level.current !== "aal2" || level.next !== "aal2") {
+            throw new ExpectedProblem(HTTP_STATUS.forbidden, COMMON_MESSAGES.staffOnly);
           }
         }
 
@@ -169,9 +225,16 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
           }
         }
 
-        return await options.handle({ request, input, user, requestId, routeContext });
+        let photo: UploadedPhoto | null = null;
+        if (options.photo) {
+          const upload = await readPhotoUpload(request, options.photo, options.input);
+          input = upload.input as Input;
+          photo = upload.photo;
+        }
+
+        return await options.handle({ request, input, photo, user, requestId, routeContext });
       } catch (error) {
-        if (error instanceof ExpectedProblem) return answerFailure(error.status, error.userMessage);
+        if (error instanceof ExpectedProblem) return answerFailure(error.status, error.userMessage, undefined, error.field);
         // Fail closed: an unknown error is never treated as success (OWASP A10).
         dependencies.logUnexpectedError({ reference: requestId, route: options.name, error });
         return answerFailure(HTTP_STATUS.internalError, COMMON_MESSAGES.somethingWentWrong, requestId);
@@ -219,6 +282,84 @@ async function readInput<Input>(request: Request, schema: z.ZodType<Input>): Pro
   const result = schema.safeParse(body);
   if (!result.success) throw new ExpectedProblem(HTTP_STATUS.badRequest, COMMON_MESSAGES.badInput);
   return result.data;
+}
+
+/**
+ * Reads a photo upload (multipart/form-data) safely: right type, not too big
+ * (declared AND real size), the photo really an image, the text fields
+ * matching the schema. Exported for tests.
+ */
+export async function readPhotoUpload<Input>(
+  request: Request,
+  rule: { maxBytes: number; required: boolean },
+  schema: z.ZodType<Input> | undefined,
+): Promise<{ input: Input | undefined; photo: UploadedPhoto | null }> {
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
+    throw new ExpectedProblem(HTTP_STATUS.unsupportedMediaType, COMMON_MESSAGES.badInput);
+  }
+  // Room for the text fields and the form's own separators.
+  const limit = rule.maxBytes + MAX_BODY_BYTES;
+  const declaredLength = Number(request.headers.get("content-length") ?? "0");
+  if (declaredLength > limit) throw new ExpectedProblem(HTTP_STATUS.payloadTooLarge, COMMON_MESSAGES.photoNotAccepted);
+
+  // The declared length can lie, so read at most `limit` bytes ourselves.
+  const raw = await readAtMost(request, limit);
+  let form: FormData;
+  try {
+    form = await new Response(raw, { headers: { "content-type": contentType } }).formData();
+  } catch {
+    throw new ExpectedProblem(HTTP_STATUS.badRequest, COMMON_MESSAGES.badInput);
+  }
+
+  let photo: UploadedPhoto | null = null;
+  const file = form.get("photo");
+  if (file instanceof Blob && file.size > 0) {
+    if (file.size > rule.maxBytes) throw new ExpectedProblem(HTTP_STATUS.payloadTooLarge, COMMON_MESSAGES.photoNotAccepted);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const type = detectImageType(bytes);
+    if (!type) throw new ExpectedProblem(HTTP_STATUS.unsupportedMediaType, COMMON_MESSAGES.photoNotAccepted);
+    photo = { bytes, type };
+  } else if (file !== null && !(file instanceof Blob)) {
+    throw new ExpectedProblem(HTTP_STATUS.badRequest, COMMON_MESSAGES.badInput);
+  }
+  if (rule.required && !photo) throw new ExpectedProblem(HTTP_STATUS.badRequest, COMMON_MESSAGES.photoNotAccepted);
+
+  if (!schema) return { input: undefined, photo };
+  const fields: Record<string, string> = {};
+  for (const [name, value] of form.entries()) {
+    if (name === "photo") continue;
+    if (typeof value !== "string") throw new ExpectedProblem(HTTP_STATUS.badRequest, COMMON_MESSAGES.badInput);
+    fields[name] = value;
+  }
+  const result = schema.safeParse(fields);
+  if (!result.success) throw new ExpectedProblem(HTTP_STATUS.badRequest, COMMON_MESSAGES.badInput);
+  return { input: result.data, photo };
+}
+
+/** Reads a body, stopping with "too large" as soon as it passes `limit` bytes. */
+async function readAtMost(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer>> {
+  if (!request.body) return new Uint8Array(new ArrayBuffer(0));
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw new ExpectedProblem(HTTP_STATUS.payloadTooLarge, COMMON_MESSAGES.photoNotAccepted);
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(new ArrayBuffer(total));
+  let offset = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return all;
 }
 
 /**
