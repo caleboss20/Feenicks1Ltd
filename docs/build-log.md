@@ -56,7 +56,8 @@ Newest first. One entry per change.
 - **The checklist before shipping** (part 3):
   1. Every route uses `secureRoute` with a schema where it takes input, and a rate limit: ✅
   2. New columns hidden by RLS and column rights: ✅; a test that another
-     user can't read them: written twice (`check:rls`, pgTAP), 🔜 not run yet
+     user can't read them: ✅ `npm run check:rls` passed 16 of 16 on the
+     online project (the pgTAP version still needs Docker)
   3. The server decides everything (whose email gets the code, which user a
      cookie is for): ✅
   4. Money changes: none in this step
@@ -75,9 +76,13 @@ Newest first. One entry per change.
     log-in → "Why are you investing?", no console errors.
   - The new routes, called by hand: logged out → 401, bad input → 400,
     `no-store` on `/api/me`, wrong method → 405.
-- **Not done yet:** `npm run check:rls` (needs `SUPABASE_SECRET_KEY`); the
-  "Magic Link" email template showing `{{ .Token }}`; `TRUSTED_DEVICE_SECRET`
-  in `.env.local`; name, phone and picture in `/api/me` (with KYC).
+  - **Privacy check, after the founder added both secrets and said yes:**
+    `npm run check:rls` passed **16 of 16**. One test user's deletion hit a
+    dropped connection; it was deleted by hand (0 test users left), and the
+    script now retries deletions 3 times.
+- **Not done yet:** the "Magic Link" email template showing `{{ .Token }}`
+  and the other dashboard settings (part 2, 2.19); name, phone and picture in
+  `/api/me` (with KYC).
 - **Next:** build step 3, KYC.
 
 ---

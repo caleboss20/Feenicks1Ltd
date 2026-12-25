@@ -36,10 +36,10 @@ route like `/api/ops/withdrawals/approve` himself.
 - 🔜 Staff routes check the staff role, and money needs maker-checker (two
   different people).
 - 🔜 IDs in URLs are random (`WD48291736`), but we never rely on that alone.
-- 🔜 Tests that try to read another user's data and must fail. Two ways,
-  neither run yet: `npm run check:rls` (no Docker: two throwaway users log in
-  with the public key and try 16 forbidden things; needs `SUPABASE_SECRET_KEY`
-  in `.env.local`), and the pgTAP test, which needs Docker:
+- ✅ Tests that try to read another user's data and must fail.
+  `npm run check:rls` (no Docker): two throwaway users log in with the public
+  key and try 16 forbidden things; **all 16 refused** on the online project
+  (25 Dec 2026). The pgTAP version, which needs Docker, is not run yet:
   `supabase/tests/identity_rls.test.sql` (Kofi can't read Ama's rows, can't
   read any PIN hash, can't change his own step or PIN tries). Run with
   `npx supabase test db --remote`.

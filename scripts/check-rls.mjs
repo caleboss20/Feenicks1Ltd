@@ -92,9 +92,21 @@ try {
 } catch (error) {
   check("the check itself ran", false, error instanceof Error ? error.message : String(error));
 } finally {
+  // Up to 3 tries each: a dropped connection must not leave a test user behind.
   for (const id of made) {
-    const { error } = await admin.auth.admin.deleteUser(id);
-    if (error) console.error(`Could not delete test user ${id}: ${error.message}. Delete it in the dashboard.`);
+    let lastError = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const { error } = await admin.auth.admin.deleteUser(id);
+        // "not found" means an earlier try already worked and only its answer was lost.
+        lastError = error && error.status !== 404 ? error : null;
+      } catch (error) {
+        lastError = error;
+      }
+      if (!lastError) break;
+      await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+    }
+    if (lastError) console.error(`Could not delete test user ${id}: ${lastError.message}. Delete it in the dashboard.`);
   }
 }
 
