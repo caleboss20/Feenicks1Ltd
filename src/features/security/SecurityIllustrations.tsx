@@ -6,7 +6,8 @@
  * they're sharp at any size, use the brand green and follow dark mode.
  *
  *   PhoneShieldIllustration  → 2FA setup ("your phone keeps you safe")
- *   PhoneCodeIllustration    → Forgot PIN ("we'll text you a code")
+ *   PhoneCodeIllustration    → a text-message code (kept for when SMS arrives)
+ *   PhoneEmailCodeIllustration → Forgot PIN ("we'll email you a code")
  */
 
 import { useId } from "react";
@@ -73,6 +74,34 @@ export function PhoneCodeIllustration({ className }: { className?: string }) {
       {/* Six code digits as dots, in two groups of three. */}
       {[64, 71, 78, 86, 93, 100].map((x) => (
         <circle key={x} cx={x - 2} cy="66" r="2.6" className="fill-brand-600" />
+      ))}
+
+      {/* Small green lock badge at the bottom of the screen. */}
+      <circle cx="80" cy="104" r="10" className="fill-brand-600" />
+      <rect x="75.5" y="102" width="9" height="7" rx="1.5" fill="white" />
+      <path d="M77.3 102v-2.2a2.7 2.7 0 0 1 5.4 0v2.2" fill="none" stroke="white" strokeWidth="1.6" />
+    </PhoneFrame>
+  );
+}
+
+/** An envelope with a code on the phone's screen, plus a lock badge (same layout as PhoneCodeIllustration). */
+export function PhoneEmailCodeIllustration({ className }: { className?: string }) {
+  return (
+    <PhoneFrame className={className}>
+      {/* Envelope body and flap. */}
+      <rect
+        x="55"
+        y="50"
+        width="50"
+        height="34"
+        rx="5"
+        strokeWidth="2"
+        className="fill-brand-50 stroke-neutral-800 dark:fill-brand-500/10 dark:stroke-neutral-200"
+      />
+      <path d="m57 53 23 16 23-16" fill="none" strokeWidth="2" strokeLinejoin="round" className="stroke-neutral-800 dark:stroke-neutral-200" />
+      {/* Six code digits as dots under the flap. */}
+      {[64, 71, 78, 86, 93, 100].map((x) => (
+        <circle key={x} cx={x - 2} cy="77" r="2.2" className="fill-brand-600" />
       ))}
 
       {/* Small green lock badge at the bottom of the screen. */}

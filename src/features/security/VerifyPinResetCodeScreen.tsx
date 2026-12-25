@@ -4,8 +4,8 @@
  * Forgot PIN, STEP 2 of 3: "Confirmation code".
  *
  *   ← Confirmation code
- *   We've sent a 6-digit code to +233 *******67. Enter it below to
- *   reset your PIN.
+ *   We've emailed a 6-digit code to and***ley@gmail.com. Enter it
+ *   below to reset your PIN.
  *
  *   Enter the confirmation code
  *   [ 244 642              (Confirm) ]   ← <OneTimeCodeForm>, same as SMS 2FA
@@ -21,7 +21,7 @@ import { StepScreenLayout } from "@/components/layout/StepScreenLayout";
 import { ROUTES } from "@/config/routes";
 import { TWO_FACTOR_CODE_LENGTH } from "@/config/verification";
 import { useCurrentAccount } from "@/features/auth/useCurrentAccount";
-import { maskGhanaPhone } from "@/lib/maskContactDetails";
+import { maskEmail } from "@/lib/maskContactDetails";
 import { requestPinResetCode, verifyPinResetCode } from "./securityService";
 import { usePinResetStore } from "./usePinResetStore";
 
@@ -39,9 +39,9 @@ export function VerifyPinResetCodeScreen() {
   return (
     <StepScreenLayout title="Confirmation code" backHref={ROUTES.forgotPin}>
       <p className="text-[0.9375rem] leading-relaxed text-neutral-500 lg:text-sm dark:text-neutral-400">
-        We&apos;ve sent a {TWO_FACTOR_CODE_LENGTH}-digit code to{" "}
-        <span className="font-semibold whitespace-nowrap text-neutral-700 dark:text-neutral-200">
-          {maskGhanaPhone(current.account.phone)}
+        We&apos;ve emailed a {TWO_FACTOR_CODE_LENGTH}-digit code to{" "}
+        <span className="font-semibold break-words text-neutral-700 dark:text-neutral-200">
+          {maskEmail(current.account.email)}
         </span>
         . Enter it below to reset your PIN.
       </p>

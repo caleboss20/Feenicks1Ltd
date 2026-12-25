@@ -57,9 +57,9 @@
       // Configure one of the supported pooler modes: `transaction`, `session`.
       "pool_mode": "transaction",
       // How many server connections to allow per user/database pair.
-      "default_pool_size": 20,
+      "default_pool_size": 15, // matches the online project
       // Maximum number of client connections allowed.
-      "max_client_conn": 100
+      "max_client_conn": 200 // matches the online project
     },
 
     // "vault": {
@@ -171,9 +171,8 @@
 
     // Store vector embeddings in S3 for large and durable datasets
     "vector": {
-      "enabled": true,
-      "max_buckets": 10,
-      "max_indexes": 5,
+      // Off, as on the online project (we don't use vector buckets).
+      "enabled": false,
 
       // Vector Buckets is available to Supabase Pro plan.
       // "buckets": {
@@ -186,11 +185,12 @@
     "enabled": true,
     // The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
     // in emails.
-    "site_url": "http://127.0.0.1:3000",
+    // Feenicks1: matches the online project. Change to the real address (https://…) before launch.
+    "site_url": "http://localhost:3000",
     // The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
     // "external_url": "",
     // A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-    "additional_redirect_urls": ["https://127.0.0.1:3000"],
+    "additional_redirect_urls": [],
     // How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
     "jwt_expiry": 3600,
     // JWT issuer URL. If not set, defaults to auth.external_url.
@@ -209,10 +209,12 @@
     // Allow/disallow testing manual linking of accounts
     "enable_manual_linking": false,
     // Passwords shorter than this value will be rejected as weak. Minimum 6, recommended 8 or more.
-    "minimum_password_length": 6,
+    // Feenicks1: the same rules as the sign-up screen (8+ characters, a letter and a number),
+    // so a request that skips our server still can't set a weak password.
+    "minimum_password_length": 8,
     // Passwords that do not meet the following requirements will be rejected as weak. Supported values
     // are: `letters_digits`, `lower_upper_letters_digits`, `lower_upper_letters_digits_symbols`
-    "password_requirements": "",
+    "password_requirements": "letters_digits",
 
     // Configure passkey sign-ins.
     // "passkey": {
@@ -258,18 +260,20 @@
       // addresses. If disabled, only the new email is required to confirm.
       "double_confirm_changes": true,
       // If enabled, users need to confirm their email address before signing in.
-      "enable_confirmations": false,
+      "enable_confirmations": true, // the email code at sign-up
       // If enabled, users will need to reauthenticate or have logged in recently to change their password.
       "secure_password_change": false,
       // If enabled, users will need to provide their current password to change their password, unless
       // they signed in with a one-time password, magic link, or recovery link.
       // "require_current_password": true,
       // Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
-      "max_frequency": "1s",
+      "max_frequency": "60s", // one email per minute per address, as online
       // Number of characters used in the email OTP.
+      // Feenicks1: 6, as the code screens and the server expect (decision of 25 Dec 2026).
       "otp_length": 6,
       // Number of seconds before the email OTP expires (defaults to 1 hour).
-      "otp_expiry": 3600,
+      // Feenicks1: 10 minutes (OWASP A07).
+      "otp_expiry": 600,
 
       // Use a production-ready SMTP server
       // "smtp": {
@@ -282,13 +286,22 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // Feenicks1: every email shows the 6-digit code ({{ .Token }}), because the screens ask
+      // for a code, not a link. "magic_link" is the Forgot-PIN email.
+      "template": {
+        "confirmation": {
+          "subject": "Confirm your Feenicks1 email", // never the code itself: subjects show on locked phones
+          "content_path": "./supabase/templates/confirmation.html"
+        },
+        "recovery": {
+          "subject": "Reset your Feenicks1 password",
+          "content_path": "./supabase/templates/recovery.html"
+        },
+        "magic_link": {
+          "subject": "Reset your Feenicks1 PIN",
+          "content_path": "./supabase/templates/magic_link.html"
+        }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {
@@ -305,7 +318,7 @@
       // To block new signups only, set enable_signup = false under [auth] instead.
       "enabled": false,
       // If enabled, users need to confirm their phone number before signing in.
-      "enable_confirmations": false,
+      "enable_confirmations": true, // as online; SMS itself is off until there is a provider
       // Template for sending OTP to users
       "template": "Your code is {{ .Code }}",
       // Controls the minimum amount of time that must pass before sending another sms otp.
@@ -355,8 +368,9 @@
 
       // Control MFA via App Authenticator (TOTP)
       "totp": {
-        "enroll_enabled": false,
-        "verify_enabled": false
+        // On: the authenticator app is our two-step method.
+        "enroll_enabled": true,
+        "verify_enabled": true
       },
 
       // Configure MFA via Phone Messaging

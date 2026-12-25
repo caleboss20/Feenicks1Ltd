@@ -547,18 +547,31 @@ it grows with teams are in [part 5](5-code-organisation.md).
 
 ---
 
-## 2.19 Supabase settings to set by hand (dashboard)
+## 2.19 Supabase login settings (kept in code)
 
-> **In simple words:** a few login settings live in the Supabase dashboard,
-> not in our code. They must be set before demo mode is turned off.
+> **In simple words:** Supabase's login settings (code length, how long a
+> code lasts, the emails, two-step) now live in our code, in
+> `supabase/config.jsonc` and `supabase/templates/`, so every change is
+> reviewed in git like code. They are sent to the online project with
+> `supabase config push`, after a preview and the founder's yes.
 
-| Where (Dashboard → Authentication) | Setting | Why |
-|---|---|---|
-| Sign In / Providers → Email | **Confirm email: on** | No account without a working email |
-| Sign In / Providers → Email | **Email OTP expiration: 600 seconds**, **OTP length: 6** | Codes last 10 minutes, as the screens say |
-| Emails → Templates: "Confirm signup", "Reset password" and "Magic Link" | Show **`{{ .Token }}`** (the code) instead of the link | The screens ask for a code, not a link. "Magic Link" carries the Forgot-PIN code |
-| Emails → SMTP | **Our own email sender** before launch | Supabase's built-in sender is for testing: only a few emails an hour |
-| Multi-Factor | **TOTP (authenticator app): on** | Two-step login |
-| Attack protection | **Leaked password protection: on** (paid plans) | Refuses passwords known from data leaks |
+**How to change one:** edit `supabase/config.jsonc` → `npx supabase config diff`
+(read-only preview of the online differences) → founder's yes →
+`npx supabase config push --yes` → `config diff` again (should show nothing).
+The file also declares local-only defaults; keep it matching the online
+project everywhere else, or a push would change those too.
+
+| Setting | Value | Status online (25 Dec 2026) | Why |
+|---|---|---|---|
+| Confirm email | on | ✅ | No account without a working email |
+| Email code length | **6** | ✅ pushed (was 8, which would have broken every code screen) | The screens and the server expect 6 |
+| Email code expiry | **600 s** | ✅ pushed (was 1 hour) | Codes last 10 minutes (A07) |
+| One email per address | every 60 s | ✅ | Matches the 60-second "Resend" timer |
+| Password rules | 8+ characters, a letter and a number | ✅ pushed (was 6, no rules) | The same rule as the sign-up screen, enforced by Supabase too |
+| Authenticator app (TOTP) | on | ✅ | Two-step login |
+| Our 3 emails (`supabase/templates/`): confirm email, reset password, Forgot PIN ("Magic Link") | show the **code** (`{{ .Token }}`), never in the subject | 🔜 **blocked**: Supabase's free plan refuses custom emails while it sends them itself | Supabase's default emails send a **link**; our screens ask for a code |
+| Our own email sender (SMTP) | a provider + a sending domain | 🔜 **needed before real mode**, decision 16 in [4-decisions.md](4-decisions.md) | Unblocks the 3 emails; the built-in sender is for testing (a few emails an hour) |
+| `site_url` | `http://localhost:3000` | ✅ (same as online) | Set to the real `https://` address before launch |
+| Leaked-password protection | on | 🔜 paid plans only | Refuses passwords known from data leaks |
 | Project Settings → API keys | Add **`SUPABASE_SECRET_KEY`** to `.env.local` and Vercel | Rate limits, the audit log and PIN storage need it. Without it, every identity route answers "not available yet" (fail closed) |
 | (not Supabase) `.env.local` and Vercel | Add **`TRUSTED_DEVICE_SECRET`**: at least 32 random characters | Seals "remember this device". Without it no device is remembered; production refuses to start without it |

@@ -97,6 +97,11 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
   minutes.
 - **Company:** works today without paying for an SMS provider; someone in
   the user's email still needs the password and two-step to get this far.
+  The screens say "email" and show the masked address, so what the user
+  reads is what really happens.
+- **Emails:** each one shows the code, says it works once for 10 minutes and
+  warns never to share it; the code is never in the subject line (it would
+  show on a locked phone). Waiting for our own email sender.
 
 ## 3. The guards around everything
 

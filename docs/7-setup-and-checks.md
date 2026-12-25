@@ -60,13 +60,14 @@ Production (Vercel) gets its **own** secret, different from yours.
 
 Restart `npm run dev` after any change to `.env.local`.
 
-## 7.3 Supabase dashboard settings
+## 7.3 Supabase login settings
 
-Real mode (demo off) needs the settings in
-[part 2, section 2.19](2-backend-architecture.md): email templates showing the
-code (`{{ .Token }}`) for Confirm signup, Reset password and Magic Link;
-codes valid 10 minutes, 6 digits; the authenticator app (TOTP) on; our own
-email sender before launch.
+They live in `supabase/config.jsonc` and `supabase/templates/`, not in the
+dashboard. To change one: edit the file, `npx supabase config diff` (read-only
+preview), founder's yes, `npx supabase config push --yes`, then `config diff`
+again. Never click a login setting in the dashboard: the next push would
+undo it. Status of each setting: [part 2, section 2.19](2-backend-architecture.md).
+Real mode still needs our own email sender (decision 16).
 
 ## 7.4 Add a new API route (the recipe)
 

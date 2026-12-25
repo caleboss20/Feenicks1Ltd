@@ -7,6 +7,44 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: Forgot PIN by email on screen, Supabase login settings in code
+
+- **What:**
+  - **Forgot PIN screens say "email"** (founder's request), in both modes:
+    "We'll email a 6-digit code to dem***two@example.test to confirm it's
+    you." and "We've emailed a 6-digit code to …. Enter it below to reset
+    your PIN." The text-message bubble picture became an envelope in the
+    same style (`PhoneEmailCodeIllustration`). This also fixes live mode,
+    where the screen would have shown "your phone" with no number.
+  - **Supabase login settings moved into code** (`supabase/config.jsonc`)
+    and checked against the online project with `config diff`. It found
+    **8-digit codes online** (the app needs 6). After the founder's yes,
+    pushed: 6 digits, 10-minute codes, passwords 8+ with a letter and a
+    number. `config diff` afterwards: only the email templates differ.
+  - **Our 3 emails** (`supabase/templates/`) written: each shows the code,
+    "works once, expires in 10 minutes", and "never share it"; no code in
+    subjects. **Refused by Supabase** on the free plan with its built-in
+    sender, so not live yet.
+- **OWASP risks handled:**
+  - **A07 login:** codes expire after 10 minutes instead of an hour;
+    Supabase itself now refuses weak passwords, even if someone skips our
+    server; the code never appears in an email subject (locked-phone
+    notifications).
+  - **A02 settings:** login settings are reviewed in git and compared with
+    the online project before every change, so drift is caught.
+  - **A06 design:** the screen tells the user exactly where the code goes.
+- **Checklist (part 3):** no new routes or tables; secrets: none added (an
+  email sender's password will go in an env variable, never the file); docs
+  and build log updated. ✅
+- **Checked:** 69 tests, lint, typecheck and build pass. In the browser
+  (demo mode, phone width): both Forgot PIN screens show the email in one
+  piece, "Send code" leads to step 2, no console errors.
+- **Not done yet:** **our own email sender (decision 16)**, which blocks real
+  mode, because Supabase's default emails send a link, not a code. Then push
+  the 3 templates.
+
+---
+
 ## 25 Dec 2026: docs for the whole team (parts 6, 7 and 8)
 
 - **What:** three new parts, so any developer can understand the codebase

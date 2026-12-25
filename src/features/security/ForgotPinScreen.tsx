@@ -5,11 +5,15 @@
  * the Enter PIN screen (the user is logged in; only the PIN is forgotten).
  *
  *   ←
- *            ⠿⠿[📱💬]⠿⠿             ← phone receiving a code
+ *            ⠿⠿[📱✉]⠿⠿             ← phone receiving an email code
  *
  *   Reset your PIN                   ← bold title, left-aligned
- *   We'll text a 6-digit code to     ← faint text
- *   +233 *******67 to confirm it's you…
+ *   We'll email a 6-digit code to    ← faint text
+ *   and***ley@gmail.com to confirm it's you.
+ *
+ * The code goes to the account's email, not by text message, until there is
+ * an SMS provider (founder's decision, 25 Dec 2026). Email is used in demo
+ * mode too, so both modes say the same thing.
  *
  *   ┌ 🛡 Only your PIN changes. ┐     ← reassurance
  *   └───────────────────────────┘
@@ -27,8 +31,8 @@ import { FormErrorMessage } from "@/components/ui/FormErrorMessage";
 import { ROUTES } from "@/config/routes";
 import { TWO_FACTOR_CODE_LENGTH } from "@/config/verification";
 import { useCurrentAccount } from "@/features/auth/useCurrentAccount";
-import { maskGhanaPhone } from "@/lib/maskContactDetails";
-import { PhoneCodeIllustration } from "./SecurityIllustrations";
+import { maskEmail } from "@/lib/maskContactDetails";
+import { PhoneEmailCodeIllustration } from "./SecurityIllustrations";
 import { requestPinResetCode } from "./securityService";
 
 /** Where "Send code" leads. */
@@ -70,17 +74,17 @@ export function ForgotPinScreen() {
       </div>
 
       <div className="flex flex-1 flex-col sm:flex-none">
-        <PhoneCodeIllustration className="mx-auto mt-[3dvh] w-32 sm:mt-2 lg:w-28 [@media(max-height:700px)]:mt-0 [@media(max-height:700px)]:w-24" />
+        <PhoneEmailCodeIllustration className="mx-auto mt-[3dvh] w-32 sm:mt-2 lg:w-28 [@media(max-height:700px)]:mt-0 [@media(max-height:700px)]:w-24" />
 
         <h1 className="mt-8 text-[1.625rem] leading-tight font-bold tracking-tight lg:mt-6 lg:text-2xl [@media(max-height:700px)]:mt-5">
           Reset your PIN
         </h1>
         <p className="mt-2 text-[0.9375rem] leading-relaxed text-neutral-500 lg:text-sm dark:text-neutral-400">
-          We&apos;ll text a {TWO_FACTOR_CODE_LENGTH}-digit code to{" "}
-          <span className="font-semibold whitespace-nowrap text-neutral-700 dark:text-neutral-200">
-            {maskGhanaPhone(current.account.phone)}
+          We&apos;ll email a {TWO_FACTOR_CODE_LENGTH}-digit code to{" "}
+          <span className="font-semibold break-words text-neutral-700 dark:text-neutral-200">
+            {maskEmail(current.account.email)}
           </span>{" "}
-          to confirm it&apos;s you. Then you&apos;ll choose a new PIN.
+          to confirm it&apos;s you.
         </p>
 
         {/* Reassurance: forgetting the PIN doesn't put anything else at risk. */}

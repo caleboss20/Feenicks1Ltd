@@ -110,6 +110,29 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 
 ## B. Supabase limits
 
+### B0. The online project sent 8-digit codes (found 25 Dec 2026)
+- **Problem:** the online Supabase project was set to 8-digit email codes,
+  while the screens and the server accept exactly 6. Every sign-up, reset
+  and Forgot-PIN code would have failed in real mode. Codes also lasted 1
+  hour, and Supabase allowed 6-character passwords with no rules.
+- **How we found it:** `npx supabase config diff`, a read-only comparison of
+  our config file with the online project, before changing anything.
+- **Fix:** the settings now live in `supabase/config.jsonc`, matching the
+  online project everywhere except the fixes; after the founder's yes, 6
+  digits, 600 seconds and the password rules were pushed, and checked again.
+- **Lesson:** settings clicked in a dashboard drift. Keep them in code and
+  compare before trusting them.
+
+### B0b. Custom emails are refused on the free plan
+- **Problem:** `config push` was refused: "Email template modification is not
+  available for free tier projects using the default email provider". The
+  whole push was refused, so nothing was half-applied.
+- **Why it matters:** Supabase's default emails contain a **link**, not the
+  code our screens ask for. Real mode needs our templates.
+- **Fix so far:** the other 4 settings were pushed from a temporary copy of
+  the config without templates. The 3 templates stay ready in
+  `supabase/templates/`. **Unblock:** our own email sender (SMTP), decision 16.
+
 ### B1. Codes can't be 4 digits
 - **Problem:** the screens (demo) use 4-digit codes; Supabase's email codes
   are at least 6 digits.
@@ -121,8 +144,11 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 - **Problem:** text-message codes (two-step by SMS, reset by SMS, Forgot PIN
   by SMS) need an SMS company we haven't chosen.
 - **Fix:** with demo mode off, SMS options answer "not available yet";
-  Forgot PIN uses an email code instead. Open item: the Forgot PIN screen
-  still says "We'll text a code to your phone" (wording waits for the founder).
+  Forgot PIN uses an email code instead, and its screens say so (founder's
+  request, 25 Dec 2026). The screen used to show the profile phone number,
+  which the server doesn't keep yet, so in live mode it would have said
+  "We'll text a code to your phone" with no number. It now shows the
+  account's email.
 
 ### B3. The CLI refused to push a migration
 - **Problem:** `supabase db push` asks "Y/n", which an agent can't answer

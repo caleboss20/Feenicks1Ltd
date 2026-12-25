@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { VerifyPinResetCodeScreen } from "@/features/security/VerifyPinResetCodeScreen";
 
 /**
- * Route: `/security/forgot-pin/verify-code` (Forgot PIN, step 2: enter the SMS code).
+ * Route: `/security/forgot-pin/verify-code` (Forgot PIN, step 2: enter the emailed code).
  * Private, logged-in users only → hidden from search engines.
  */
 export const metadata: Metadata = {
