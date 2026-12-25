@@ -44,9 +44,75 @@ build"). **Any of them can still be changed**: say so, and the code follows.
 | 4 | **Email or phone** as the main login? (Today: email) | Founder + CEO | Accounts (step 2) |
 | 5 | Real SMS and email from the start, or the demo "any code" until near launch? Which SMS provider (Hubtel, Arkesel)? | Founder | Accounts |
 | 7 | Do the six staff roles (part 2, 2.6) fit how the company works? | CEO | Staff console |
-| 17 | **Which KYC provider?** Must check the Ghana Card against the NIA record, match the selfie, check liveness, screen sanctions/PEP lists, and sign a data-processing agreement (Data Protection Act). Candidates: Smile ID, Youverify, Dojah, Prembly, Uqudo. Until then a person on staff reviews every check | CEO | Automatic checks; the code waits in `kyc.provider.ts` |
+| 17 | **Which KYC provider?** Must check the Ghana Card, match the selfie, check liveness, screen sanctions/PEP lists, and sign a data-processing agreement (Data Protection Act). Candidates: Smile ID, Youverify, Dojah, Prembly, Uqudo. **Recommended (25 Dec 2026): Smile ID**, Document Verification + AML, its camera inside our selfie step (see [17 in detail](#decision-17-in-detail-smile-id) below). Until then a person on staff reviews every check | CEO (provider, contract) + founder (selfie screen) | Automatic checks; the code waits in `kyc.provider.ts` |
 | 18 | **Who are the first `kyc_reviewer`s**, and how is a rejected customer told what to redo? (Today the reason is stored; the app has no screen for it yet: a design change for the founder) | CEO + founder | Rejections before launch |
 | 16 | **Which email sender (SMTP)?** e.g. Resend, Brevo, SendGrid, Amazon SES, Zoho; plus the address emails come from (e.g. `no-reply@<our domain>`), which needs the company's domain. The alternative is Supabase's paid plan | Founder + CEO | **Real mode**: without it, Supabase sends links instead of codes |
+
+## Decision 17 in detail: Smile ID
+
+> **In simple words:** we read Smile ID's documentation (docs.usesmileid.com,
+> V3) on 25 Dec 2026. It can check Ghanaian IDs and selfies and screen
+> customers against sanctions lists. Its camera has to take the selfie (to
+> prove a live person), so the selfie step will use Smile ID's camera inside
+> our own screen, in our colours. This is the plan, waiting for the CEO and
+> the founder.
+
+**Products for us**
+
+| Product | What it checks | Ghana | Plan |
+|---|---|---|---|
+| Document Verification | The card is genuine (security features, barcode), reads its details, matches the selfie to the card photo, liveness | ✅ Ghana Card (`IDENTITY_CARD`), driving licence, passport, resident permit | **Use first.** Fits the photos we already collect |
+| Biometric KYC | Looks up the ID number with the NIA and matches the selfie to the NIA photo | ⚠️ Ghana "available upon request" | Later, after asking Smile ID. Needs the Ghana Card number, which our screens don't ask for yet (a design change) |
+| Enhanced Document Verification | Document checks plus a lookup with the issuer | ❌ Kenya and South Africa only | No |
+| One-Time AML / AML Monitoring | Sanctions, PEPs, enforcement actions, adverse media | Global lists | **Use.** Monitoring is better: it warns us if a customer appears on a list later |
+| Smile Links | A hosted verification page on Smile ID's site | | Fallback only: the customer leaves our app, and the return link can be faked |
+
+**How it fits the app (recommended, needs the founder's yes for the selfie screen)**
+
+- **Smile ID's web components with "submit from your backend".** Our own
+  screens stay (intro, ID photos, selfie instructions). Only the live camera
+  view is Smile ID's, inside our page, with our brand green
+  (`theme-color` `#1f5e45`, `brand-600`), no "Powered by Smile ID" footer
+  (`hide-attribution`), their instructions screen switched off
+  (`hide-instructions`), and wording overridden in our tone.
+- The camera hands back a **sealed package** (selfie, liveness frames,
+  consent record). Our server records it, then sends it to Smile ID. We can
+  forward it but not read or change it.
+- **Consent:** the sealed package carries the customer's consent. The wording
+  needs the founder's (and a lawyer's) approval.
+- **To confirm with Smile ID before building:** whether our own ID photos
+  can be sent with their sealed selfie package, or their camera must also
+  take the ID photos.
+
+**Results, and what we do with each (rules for the founder and CEO to agree)**
+
+| Smile ID `status` | Meaning | Proposed action |
+|---|---|---|
+| `clear` (and AML clear) | ID genuine, face matches, live, no fraud signals | Approve automatically |
+| `attention` (`medium_risk`), or any AML match | Clean but scored medium risk, or a possible list match | A `kyc_reviewer` decides |
+| `block` (`face_verification_failed`, `spoof_detected`, `high_risk`, …) | Do not proceed | Suggest rejecting; a reviewer confirms and writes the reason for the customer |
+| `error` (`image_unavailable_or_invalid`, `service_unavailable`, …) | Couldn't be checked | Retry, or send to a reviewer |
+
+**Security rules for the build (OWASP A01, A06, A08, A09)**
+
+- **The webhook signature doesn't cover the message body** (an HMAC over the
+  timestamp and our partner ID only). So a webhook is only a notification:
+  the server then fetches the real result from Smile ID's API by `job_id`
+  with our key, and refuses old timestamps.
+- Deliveries come **at least once and in any order** (up to 3 retries):
+  record each `job_id` once (idempotent) and answer 2xx within 35 seconds.
+  Keep the raw delivery in `webhook_events`.
+- Keys (partner ID, API key) only in env variables, never in code or chat.
+  Sandbox first, then production keys.
+- The adapter changes from "answer now" to "send now, answer later":
+  `kyc.provider.ts` keeps the `job_id`; a new webhook route records the result.
+  Staff review stays as the fallback when Smile ID is down.
+
+**Business steps before any code (CEO)**
+
+1. Ask Smile ID to enable Ghana (and NIA lookups if we want Biometric KYC).
+2. Sign the contract and a data-processing agreement (Data Protection Act).
+3. Get sandbox keys; the founder approves the selfie screen from a side-by-side demo.
 
 ## Open: needed before real money
 

@@ -7,6 +7,22 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: KYC provider research, Smile ID (decision 17)
+
+- **What:** read Smile ID's V3 docs (products, Ghana coverage, webhooks,
+  "submit from your backend", theming, Smile Links). Recorded in part 4,
+  "Decision 17 in detail": recommended Document Verification + AML
+  Monitoring, with Smile ID's camera inside our own selfie step in our
+  colours, waiting for the CEO (contract) and the founder (selfie screen).
+- **OWASP risks noted for the build:** A08 (the webhook signature doesn't
+  cover the body, so results are fetched from Smile ID's API by job id);
+  A06 (deliveries repeat and arrive out of order: record each job once);
+  A02 (keys in env only, sandbox first); A01 (staff review stays as the
+  fallback; automatic approval only on agreed rules).
+- **Checklist (part 3):** no code changed; docs and build log updated ✅.
+
+---
+
 ## 25 Dec 2026: API reference for the team (`docs/api/`)
 
 - **What:**
