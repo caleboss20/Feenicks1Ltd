@@ -12,7 +12,8 @@ Shared rules: [README.md](README.md). Code: `src/server/modules/kyc/` (staff par
 All three need:
 - a login with **two-step on and passed**. Staff must have an authenticator
   app; "only if they turned it on" is not enough;
-- the role **`kyc_reviewer`** or **`admin`** in `staff_roles`.
+- the role **`kyc_reviewer`** or **`admin`** in `staff_roles`. (Given and removed with `npm run staff:role`; see
+  docs/7-setup-and-checks.md, 7.6b.)
 
 Otherwise: `403` "You don't have access to this." How to give someone a role:
 [part 7, 7.6b](../7-setup-and-checks.md).

@@ -26,6 +26,8 @@ Newest first. One entry per change.
 - **Checks:** typecheck, lint (and the new rule refuses other server code in
   staff pages), all tests pass, `next build` OK; logged out, `/ops/kyc` and
   `/ops/kyc/<id>` answer 404 and the API 401.
+- **How to change reviewers later:** docs/7-setup-and-checks.md, 7.6b
+  (grant the new person, check, then revoke the old one; all audited).
 - **Not done yet:** a reviewer walking through it on the live project. That
   needs the role given to the founder's account (two-step on first), with the
   founder's yes.

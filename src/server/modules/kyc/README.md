@@ -92,7 +92,8 @@ npm run staff:role -- revoke person@company.com kyc_reviewer
 ```
 
 Each grant and removal writes `ops.staff-role-granted` / `-revoked` in the
-audit log. They review at **`/ops/kyc`** (log in as usual, then open that
+audit log. The full guide (changing the reviewer, someone leaving,
+checks): docs/7-setup-and-checks.md, section 7.6b. They review at **`/ops/kyc`** (log in as usual, then open that
 address). The SQL below does the same by hand, without the audit line:
 
 In the Supabase dashboard, SQL editor (the person must have an account and

@@ -152,18 +152,88 @@ raw error.
 Then the checklist at the end of [part 3](3-security-owasp.md), and a
 [build-log](build-log.md) entry.
 
-## 7.6b Making someone staff
+## 7.6b Making someone staff, and changing reviewers later
 
-Until the staff console exists (build step 7), an admin adds roles in the
-Supabase SQL editor. The person needs an account with two-step (authenticator
-app) turned on, or every staff route refuses them:
+> **In simple words:** a staff role (such as "reviewer of ID checks") is a
+> line in the `staff_roles` table that no app user can read or change. Until
+> the staff console exists (build step 7), a developer gives or removes roles
+> with one command. Each change is written in the permanent audit log, so we
+> can always see who had access to customers' IDs, and when.
+
+**Who decides:** the founder (decision 18). Never give or remove a role
+without their yes: it changes who can see customers' ID photos.
+
+### The roles
+
+| Role | May do |
+|---|---|
+| `kyc_reviewer` | Review ID checks at `/ops/kyc` (approve or reject) |
+| `admin` | Everything a reviewer can, plus admin work later |
+| `support`, `finance_maker`, `finance_checker` | Reserved for later builds (support, money with two people) |
+
+### Before someone can be a reviewer
+
+1. They have an account on the **real** app (not the demo), with their email
+   verified.
+2. They turned on **two-step with an authenticator app**. Without it, the
+   staff pages answer "not found" and the staff API refuses them, even with
+   the role.
+3. Use their work email, not a shared one: every decision is recorded
+   against the person.
+
+### The commands (from the project folder, `.env.local` in place)
+
+```bash
+# Who has which role, and whether their two-step is on
+npm run staff:role -- list
+
+# Make someone a reviewer
+npm run staff:role -- grant new.reviewer@company.com kyc_reviewer
+
+# Stop someone being a reviewer (e.g. they left or changed job)
+npm run staff:role -- revoke old.reviewer@company.com kyc_reviewer
+```
+
+**Changing the reviewer** = `grant` for the new person, check with `list`,
+then `revoke` for the old one. Do it in that order so ID checks never wait
+without a reviewer.
+
+- A removed role works no more from their **next click**: the server checks
+  the role on every page and every API call. Nothing to restart.
+- Taking a role away never deletes what they did: their past decisions and
+  the audit lines stay.
+- Someone leaving the company: `revoke` every role they hold, then in the
+  Supabase dashboard (Authentication → Users) sign them out or ban the account.
+
+### Checking it worked
+
+1. `npm run staff:role -- list` shows the change.
+2. The new reviewer logs in, passes two-step, and opens `/ops/kyc`.
+   They see the list; a removed reviewer gets "not found".
+3. The audit log has a line `ops.staff-role-granted` or
+   `ops.staff-role-revoked` (Supabase → Table editor → `audit_log`).
+
+### Rules that stay true whoever the reviewer is
+
+- Nobody can review **their own** ID check (the server refuses).
+- Each check is decided **once**; looking at a check and every decision are
+  in the audit log.
+- Keep **at least two** reviewers once there are real customers, so one
+  person's own ID check, holiday or illness never blocks the queue.
+
+### Without the script (emergency only)
+
+In the Supabase SQL editor (no audit line is written, so add a note in the
+build log):
 
 ```sql
 insert into public.staff_roles (user_id, role)
 select id, 'kyc_reviewer' from auth.users where email = 'reviewer@example.com';
-```
 
-Roles: `support`, `kyc_reviewer`, `finance_maker`, `finance_checker`, `admin`.
+delete from public.staff_roles
+where role = 'kyc_reviewer'
+  and user_id = (select id from auth.users where email = 'reviewer@example.com');
+```
 
 ## 7.7 Commit and push
 
