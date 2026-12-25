@@ -133,6 +133,18 @@ export async function saveTwoFactorMethod(userId: string, method: "authenticator
   if (error) throw new Error(`Saving the two-step method failed: ${error.message}`);
 }
 
+/** Staff passed two-step: their 15-minute activity clock starts (migration 8). */
+export async function startStaffActivity(userId: string): Promise<void> {
+  const { error } = await serverClient().rpc("start_staff_activity", { p_user_id: userId });
+  if (error) throw new Error(`Starting the staff session failed: ${error.message}`);
+}
+
+/** Log-out (or a new staff log-in): the activity clock is removed, so staff routes refuse until two-step again. */
+export async function endStaffActivity(userId: string): Promise<void> {
+  const { error } = await serverClient().rpc("end_staff_activity", { p_user_id: userId });
+  if (error) throw new Error(`Ending the staff session failed: ${error.message}`);
+}
+
 /** Locks the app on the server: the PIN must be entered again (also ends "PIN in the last 5 minutes"). */
 export async function clearPinEntered(userId: string): Promise<void> {
   const { error } = await serverClient().from("security_settings").update({ pin_verified_at: null }).eq("user_id", userId);

@@ -41,6 +41,8 @@ const LIMITS = {
   forgetDevices: { max: 5, perSeconds: 15 * MINUTE, by: "user" },
   pinResetRequest: { max: 3, perSeconds: HOUR, by: "user" },
   pinResetCheck: { max: 5, perSeconds: 15 * MINUTE, by: "user" },
+  staffLogIn: { max: 20, perSeconds: 15 * MINUTE, by: "ip" },
+  staffTwoStepStatus: { max: 30, perSeconds: MINUTE, by: "user" },
 } as const satisfies Record<string, RateLimitRule>;
 
 /** The facts the service needs about this request. */
@@ -270,6 +272,67 @@ export const resetPinRoute = secureRoute({
   rateLimit: LIMITS.pinResetCheck,
   handle: async ({ input, user, request, requestId }) => {
     await service.resetPinWithPass(user!.id, input.resetToken, input.pin, factsOf(request, requestId));
+    return answerSuccess({});
+  },
+});
+
+/* ── Staff log-in (/ops/login) ────────────────────────────────────────── */
+
+/** POST /api/ops/auth/login { email, password }: staff accounts only (others get "incorrect email or password"). */
+export const staffLogInRoute = secureRoute({
+  name: "ops.log-in",
+  auth: "none",
+  input: schema.staffLogInInput,
+  rateLimit: LIMITS.staffLogIn,
+  handle: async ({ input, request, requestId }) => answerSuccess(await service.staffLogIn(input, factsOf(request, requestId))),
+});
+
+/** GET /api/ops/auth/two-step: does this staff account have an authenticator yet? (after the password) */
+export const staffTwoStepStatusRoute = secureRoute({
+  name: "ops.two-step-status",
+  auth: "required",
+  audience: "staff",
+  // A staff log-in step: the session is still before its code.
+  twoStep: "not-checked",
+  rateLimit: LIMITS.staffTwoStepStatus,
+  handle: async () => answerSuccess(await service.staffTwoStepStatus()),
+});
+
+/** POST /api/ops/auth/two-step/setup: first log-in, start adding the authenticator (only while there is none). */
+export const staffTwoStepSetupRoute = secureRoute({
+  name: "ops.two-step-setup",
+  auth: "required",
+  audience: "staff",
+  twoStep: "not-checked",
+  rateLimit: LIMITS.authenticatorStart,
+  handle: async ({ user, request, requestId }) =>
+    answerSuccess(await service.startStaffTwoStepSetup(user!.id, factsOf(request, requestId))),
+});
+
+/** POST /api/ops/auth/two-step/confirm { code }: first log-in, the code from the new authenticator. */
+export const staffTwoStepConfirmRoute = secureRoute({
+  name: "ops.two-step-confirm",
+  auth: "required",
+  audience: "staff",
+  twoStep: "not-checked",
+  input: schema.authenticatorCodeInput,
+  rateLimit: LIMITS.twoStepCode,
+  handle: async ({ input, user, request, requestId }) => {
+    await service.confirmStaffTwoStepSetup(user!.id, input.code, factsOf(request, requestId));
+    return answerSuccess({});
+  },
+});
+
+/** POST /api/ops/auth/two-step/verify { code }: every later log-in. */
+export const staffTwoStepVerifyRoute = secureRoute({
+  name: "ops.two-step-verify",
+  auth: "required",
+  audience: "staff",
+  twoStep: "not-checked",
+  input: schema.authenticatorCodeInput,
+  rateLimit: LIMITS.twoStepCode,
+  handle: async ({ input, user, request, requestId }) => {
+    await service.verifyStaffTwoStep(user!.id, input.code, factsOf(request, requestId));
     return answerSuccess({});
   },
 });

@@ -82,8 +82,10 @@ once, only by a `kyc_reviewer` or `admin`, never your own.
 
 ## Making someone a reviewer (until the staff console exists)
 
-The person signs up in the app and turns on two-step (an authenticator app).
-Then, with the founder's yes:
+Staff have their own staff accounts, separate from customers (migration 8):
+the account is created in the Supabase dashboard, made staff with
+`npm run staff:role -- make-staff`, and the person logs in at `/ops/login`
+and sets up their authenticator the first time. Then, with the founder's yes:
 
 ```bash
 npm run staff:role -- grant person@company.com kyc_reviewer

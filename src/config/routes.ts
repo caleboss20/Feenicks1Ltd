@@ -23,6 +23,10 @@ export const ROUTES = {
   kycAllSet: "/kyc/all-set",
 
   // Staff only (checked on the server; never linked from customer screens)
+  /** Staff log in here (never on the customer log-in page). */
+  opsLogIn: "/ops/login",
+  /** Staff log-in, step 2: set up or type the authenticator code. */
+  opsTwoStep: "/ops/two-step",
   /** ID checks waiting for review. */
   opsKyc: "/ops/kyc",
 

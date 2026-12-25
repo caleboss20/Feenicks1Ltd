@@ -6,7 +6,15 @@ import { isTrustedDeviceFor, TRUSTED_DEVICE_COOKIE } from "@/server/platform/sec
 import { supabaseAsServer, supabaseAsUser } from "@/server/db/supabaseClients";
 import { takeRateLimitToken } from "@/server/platform/security/rateLimit";
 import { COMMON_MESSAGES, ExpectedProblem, HTTP_STATUS } from "./apiAnswer";
-import { createSecureRoute, staffMayEnter, type AssuranceLevel, type AuthenticatedUser, type StaffRole } from "./secureRoute";
+import {
+  createSecureRoute,
+  STAFF_IDLE_SECONDS,
+  staffMayEnter,
+  type AccountKind,
+  type AssuranceLevel,
+  type AuthenticatedUser,
+  type StaffRole,
+} from "./secureRoute";
 
 /**
  * The real `secureRoute`, connected to Supabase. API routes import this one:
@@ -28,7 +36,10 @@ async function currentUser(): Promise<AuthenticatedUser | null> {
   return { id: data.user.id, email: data.user.email ?? null };
 }
 
-async function assuranceLevel(userId: string): Promise<{ current: AssuranceLevel; next: AssuranceLevel }> {
+async function assuranceLevel(
+  userId: string,
+  options: { rememberedDeviceCounts: boolean } = { rememberedDeviceCounts: true },
+): Promise<{ current: AssuranceLevel; next: AssuranceLevel }> {
   const supabase = await supabaseAsUser();
   if (!supabase) throw new ExpectedProblem(HTTP_STATUS.serviceUnavailable, COMMON_MESSAGES.notAvailable);
   // Reads the level from the session that currentUser() has just confirmed.
@@ -38,7 +49,8 @@ async function assuranceLevel(userId: string): Promise<{ current: AssuranceLevel
 
   // Two-step on but not done in this session: a remembered device counts as done
   // (decision of 25 Dec 2026), if its sealed note is good (trustedDevice.ts).
-  if (level.current === "aal1" && level.next === "aal2" && (await isRememberedDevice(userId))) {
+  // Never for staff (options.rememberedDeviceCounts false): they type the code every log-in.
+  if (options.rememberedDeviceCounts && level.current === "aal1" && level.next === "aal2" && (await isRememberedDevice(userId))) {
     return { current: "aal2", next: "aal2" };
   }
   return level;
@@ -102,18 +114,45 @@ async function staffRoles(userId: string): Promise<StaffRole[]> {
 }
 
 /**
- * For staff PAGES (staffPage.ts): true only if the visitor is logged in
- * (confirmed with Supabase), holds one of the roles and passed two-step in
- * this login. The same rule as staff API routes. Any error means false (fail closed).
+ * Customer or staff (profiles.account_kind, migration 8). Read with the secret
+ * key; anything unexpected is null, which every route refuses (fail closed).
  */
-export async function isStaffWith(allowed: readonly StaffRole[]): Promise<boolean> {
+export async function accountKind(userId: string): Promise<AccountKind | null> {
+  const server = supabaseAsServer();
+  if (!server) return null;
+  const { data, error } = await server.from("profiles").select("account_kind").eq("user_id", userId).maybeSingle();
+  if (error || !data) return null;
+  return data.account_kind === "customer" || data.account_kind === "staff" ? data.account_kind : null;
+}
+
+/** True (and the 15-minute clock reset) if this staff member was active recently. Errors → false. */
+async function staffStillActive(userId: string): Promise<boolean> {
+  const server = supabaseAsServer();
+  if (!server) return false;
+  const { data, error } = await server.rpc("touch_staff_activity", { p_user_id: userId, p_idle_seconds: STAFF_IDLE_SECONDS });
+  return !error && data === true;
+}
+
+/**
+ * What a staff PAGE needs to know about the visitor (staffPage.ts):
+ *   "ok"        a staff account with one of the roles, two-step done in this
+ *               login, active in the last 15 minutes (the clock is reset)
+ *   "log-in"    a staff account that must log in (again): no two-step yet, or timed out
+ *   "no-access" anyone else: logged out, a customer, or staff without the role
+ * The same rule as staff API routes. Any error → "no-access" (fail closed).
+ */
+export async function staffPageAccess(allowed: readonly StaffRole[]): Promise<"ok" | "log-in" | "no-access"> {
   try {
     const user = await currentUser();
-    if (!user) return false;
-    const [level, roles] = await Promise.all([assuranceLevel(user.id), staffRoles(user.id)]);
-    return staffMayEnter(roles, level, allowed);
+    if (!user) return "log-in";
+    const kind = await accountKind(user.id);
+    if (kind !== "staff") return "no-access";
+    const [level, roles] = await Promise.all([assuranceLevel(user.id, { rememberedDeviceCounts: false }), staffRoles(user.id)]);
+    if (level.current !== "aal2") return "log-in";
+    if (!staffMayEnter({ kind, roles, level, allowed })) return "no-access";
+    return (await staffStillActive(user.id)) ? "ok" : "log-in";
   } catch {
-    return false;
+    return "no-access";
   }
 }
 
@@ -129,6 +168,8 @@ export const secureRoute = createSecureRoute({
   assuranceLevel,
   pinVerifiedAt,
   staffRoles,
+  accountKind,
+  staffStillActive,
   takeRateLimitToken,
   logUnexpectedError,
 });

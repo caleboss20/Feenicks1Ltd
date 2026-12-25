@@ -171,24 +171,45 @@ without their yes: it changes who can see customers' ID photos.
 | `admin` | Everything a reviewer can, plus admin work later |
 | `support`, `finance_maker`, `finance_checker` | Reserved for later builds (support, money with two people) |
 
-### Before someone can be a reviewer
+### Staff accounts are not customer accounts (migration 8)
 
-1. They have an account on the **real** app (not the demo), with their email
-   verified.
-2. They turned on **two-step with an authenticator app**. Without it, the
-   staff pages answer "not found" and the staff API refuses them, even with
-   the role.
-3. Use their work email, not a shared one: every decision is recorded
-   against the person.
+A staff member gets a **separate staff account**. It can't invest or do
+customer KYC, and the customer app refuses it. If they also want to invest,
+they use a separate customer account. Staff log in at **`/ops/login`** (never
+the customer log-in), always with an authenticator code, and are logged out
+after 15 minutes without activity.
+
+### Making a new staff member (once per person)
+
+1. **Create the account** (the person or an admin): Supabase dashboard →
+   Authentication → Users → **Add user → Create new user**. Their work email,
+   a password they choose, and tick **Auto Confirm User**. Use their own email,
+   never a shared one: every decision is recorded against the person.
+2. **Make it a staff account:** `npm run staff:role -- make-staff <email>`.
+   Refused if the account was ever used as a customer (details, ID check,
+   risk profile or PIN). A staff account never turns back into a customer one.
+3. **Give the role:** `npm run staff:role -- grant <email> kyc_reviewer`.
+   The database refuses roles for customer accounts.
+4. **First log-in:** they open `/ops/login`, type the password, scan the QR
+   code with an authenticator app (Google Authenticator, Microsoft
+   Authenticator, 1Password) and type the code. Two-step is now on, and the
+   ID checks open.
 
 ### The commands (from the project folder, `.env.local` in place)
 
 ```bash
-# Who has which role, and whether their two-step is on
+# Staff accounts, their roles, and whether their two-step is set up
 npm run staff:role -- list
+
+# A new, unused account becomes a staff account
+npm run staff:role -- make-staff new.reviewer@company.com
 
 # Make someone a reviewer
 npm run staff:role -- grant new.reviewer@company.com kyc_reviewer
+
+# Lost or new phone: removes their authenticator and ends their staff session;
+# they set up a new one at their next log-in
+npm run staff:role -- reset-two-step person@company.com
 
 # Stop someone being a reviewer (e.g. they left or changed job)
 npm run staff:role -- revoke old.reviewer@company.com kyc_reviewer
@@ -208,8 +229,8 @@ without a reviewer.
 ### Checking it worked
 
 1. `npm run staff:role -- list` shows the change.
-2. The new reviewer logs in, passes two-step, and opens `/ops/kyc`.
-   They see the list; a removed reviewer gets "not found".
+2. The new reviewer logs in at `/ops/login`, passes two-step, and sees the
+   ID checks at `/ops/kyc`. A removed reviewer gets "not found".
 3. The audit log has a line `ops.staff-role-granted` or
    `ops.staff-role-revoked` (Supabase → Table editor → `audit_log`).
 
@@ -224,7 +245,8 @@ without a reviewer.
 ### Without the script (emergency only)
 
 In the Supabase SQL editor (no audit line is written, so add a note in the
-build log):
+build log). The account must already be a staff account
+(`select public.make_staff_account(id) from auth.users where email = '…';`):
 
 ```sql
 insert into public.staff_roles (user_id, role)

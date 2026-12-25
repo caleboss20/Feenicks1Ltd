@@ -57,6 +57,48 @@ export async function decideCheck(id: string, review: Review): Promise<{ ok: tru
   return answer.ok ? { ok: true } : answer;
 }
 
+/* ── Staff log-in ─────────────────────────────────────────────────────── */
+
+export type StaffLogInStep = "set-up-two-step" | "two-step";
+
+/** Password first. Customer accounts get the same answer as a wrong password. */
+export async function staffLogIn(email: string, password: string): Promise<Result<StaffLogInStep>> {
+  const answer = await postToApi<{ nextStep: StaffLogInStep }>("/api/ops/auth/login", { email, password });
+  if (!answer.ok) return answer;
+  return { ok: true, value: answer.nextStep === "set-up-two-step" ? "set-up-two-step" : "two-step" };
+}
+
+export async function staffTwoStepStatus(): Promise<Result<{ hasAuthenticator: boolean }>> {
+  const answer = await getFromApi<{ hasAuthenticator: boolean }>("/api/ops/auth/two-step");
+  if (!answer.ok) return answer;
+  return { ok: true, value: { hasAuthenticator: answer.hasAuthenticator === true } };
+}
+
+/** First log-in: the secret for the authenticator app, as a QR code link and as text. */
+export async function startStaffTwoStepSetup(): Promise<Result<{ secret: string; otpAuthUri: string }>> {
+  const answer = await postToApi<{ secret: string; otpAuthUri: string }>("/api/ops/auth/two-step/setup");
+  if (!answer.ok) return answer;
+  return { ok: true, value: { secret: answer.secret, otpAuthUri: answer.otpAuthUri } };
+}
+
+export async function confirmStaffTwoStepSetup(code: string): Promise<{ ok: true } | ApiFailure> {
+  const answer = await postToApi("/api/ops/auth/two-step/confirm", { code });
+  return answer.ok ? { ok: true } : answer;
+}
+
+export async function verifyStaffTwoStep(code: string): Promise<{ ok: true } | ApiFailure> {
+  const answer = await postToApi("/api/ops/auth/two-step/verify", { code });
+  return answer.ok ? { ok: true } : answer;
+}
+
+/** Ends the staff session (the same log-out route as the customer app). */
+export async function staffLogOut(): Promise<void> {
+  await postToApi("/api/auth/logout");
+}
+
+/** The browser logs staff out after this long without activity (the server refuses after it too). */
+export const STAFF_IDLE_MS = 15 * 60 * 1000;
+
 /** A rejection reason is shown to the customer, so it must say something (the server checks too). */
 export const MIN_REASON_LENGTH = 5;
 export const MAX_REASON_LENGTH = 300;

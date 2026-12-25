@@ -10,7 +10,7 @@ import { COMMON_MESSAGES, ExpectedProblem, HTTP_STATUS } from "@/server/platform
 import type { RateLimitRule } from "@/server/platform/http/secureRoute";
 import { takeRateLimitToken } from "@/server/platform/security/rateLimit";
 import { readServerConfig } from "@/server/platform/config/serverConfig";
-import { isRememberedDevice } from "@/server/platform/http/secureRouteLive";
+import { accountKind, isRememberedDevice } from "@/server/platform/http/secureRouteLive";
 import { sha256Hex } from "@/server/platform/security/secretCompare";
 import {
   createTrustedDeviceNote,
@@ -214,6 +214,13 @@ export async function logIn(
   }
 
   const userId = data.user.id;
+  // Staff accounts log in at /ops/login only. Same answer as a wrong password,
+  // so this page never tells anyone which emails belong to staff.
+  if ((await accountKind(userId)) !== "customer") {
+    await supabase.auth.signOut({ scope: "local" });
+    await writeAudit({ action: "auth.log-in-refused-staff-account", actor: { type: "user", id: userId }, requestId: facts.requestId });
+    throw new ExpectedProblem(HTTP_STATUS.unauthorized, IDENTITY_MESSAGES.wrongCredentials);
+  }
   // A new log-in always asks for the PIN again before the app opens.
   await repository.clearPinEntered(userId);
 
@@ -285,12 +292,112 @@ async function verifiedAuthenticator(supabase: SupabaseClient) {
 export async function logOut(facts: RequestFacts): Promise<void> {
   const supabase = await repository.userClient();
   const { data } = await supabase.auth.getUser();
-  if (data.user) await repository.clearPinEntered(data.user.id);
+  if (data.user) {
+    await repository.clearPinEntered(data.user.id);
+    // Staff: their activity clock goes too (nothing to remove for customers).
+    await repository.endStaffActivity(data.user.id);
+  }
   await supabase.auth.signOut({ scope: "local" });
   (await cookies()).delete(SESSION_ONLY_COOKIE);
   if (data.user) {
     await writeAudit({ action: "auth.log-out", actor: { type: "user", id: data.user.id }, requestId: facts.requestId });
   }
+}
+
+/* ── Staff log-in (/ops/login) ─────────────────────────────────────────── */
+
+/**
+ * In simple words: staff log in on their own page, with their password and
+ * then ALWAYS an authenticator code (no "remember me", no remembered device).
+ * The first time, they set up the authenticator app right after the password.
+ * Customer accounts are refused with the same message as a wrong password.
+ */
+export type StaffLogInOutcome = { nextStep: "set-up-two-step" | "two-step" };
+
+export async function staffLogIn(input: { email: string; password: string }, facts: RequestFacts): Promise<StaffLogInOutcome> {
+  await limitPerContact("ops.log-in", input.email, CONTACT_LIMITS.logIn);
+  // A staff session always ends when the browser closes.
+  await applyRememberChoice(false, facts);
+
+  const supabase = await repository.userClient();
+  const { data, error } = await supabase.auth.signInWithPassword({ email: input.email, password: input.password });
+  if (error || !data.user) {
+    if (error && error.code !== "invalid_credentials" && error.code !== "email_not_confirmed" && !isSupabaseRateLimit(error)) {
+      throw new Error(`Staff log-in failed: ${error.message}`);
+    }
+    await writeAudit({
+      action: "ops.log-in-failed",
+      actor: { type: "system" },
+      requestId: facts.requestId,
+      details: { contactFingerprint: contactFingerprint(input.email) },
+    });
+    throw new ExpectedProblem(HTTP_STATUS.unauthorized, IDENTITY_MESSAGES.wrongCredentials);
+  }
+
+  const userId = data.user.id;
+  if ((await accountKind(userId)) !== "staff") {
+    await supabase.auth.signOut({ scope: "local" });
+    await writeAudit({ action: "ops.log-in-refused-customer-account", actor: { type: "user", id: userId }, requestId: facts.requestId });
+    throw new ExpectedProblem(HTTP_STATUS.unauthorized, IDENTITY_MESSAGES.wrongCredentials);
+  }
+
+  // A new log-in starts with no staff session: it begins only after the code.
+  await repository.endStaffActivity(userId);
+  await writeAudit({ action: "ops.log-in-password-ok", actor: { type: "staff", id: userId }, requestId: facts.requestId });
+  return { nextStep: (await verifiedAuthenticator(supabase)) ? "two-step" : "set-up-two-step" };
+}
+
+/** Whether this staff account already has an authenticator (for the two-step page). */
+export async function staffTwoStepStatus(): Promise<{ hasAuthenticator: boolean }> {
+  return { hasAuthenticator: Boolean(await verifiedAuthenticator(await repository.userClient())) };
+}
+
+/**
+ * First log-in: starts adding the authenticator app. Only while the account
+ * has none; once one is on, a new one needs an admin (it can't be swapped
+ * by someone who only knows the password).
+ */
+export async function startStaffTwoStepSetup(userId: string, facts: RequestFacts) {
+  const supabase = await repository.userClient();
+  const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
+  if (listError) throw new Error(`Listing two-step factors failed: ${listError.message}`);
+  if (factors.totp.length > 0) throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.twoStepAlreadyOn);
+  for (const factor of factors.all) {
+    if (factor.factor_type === "totp" && factor.status === "unverified") await supabase.auth.mfa.unenroll({ factorId: factor.id });
+  }
+  const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", issuer: "Feenicks1 staff" });
+  if (error || !data) throw new Error(`Starting staff authenticator setup failed: ${error?.message}`);
+  await writeAudit({ action: "ops.two-step-setup-started", actor: { type: "staff", id: userId }, requestId: facts.requestId });
+  return { secret: data.totp.secret, otpAuthUri: data.totp.uri };
+}
+
+/** First log-in: the code from the new authenticator turns it on and starts the staff session. */
+export async function confirmStaffTwoStepSetup(userId: string, code: string, facts: RequestFacts): Promise<void> {
+  const supabase = await repository.userClient();
+  const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
+  if (listError) throw new Error(`Listing two-step factors failed: ${listError.message}`);
+  const pending = factors.all.find((factor) => factor.factor_type === "totp" && factor.status === "unverified");
+  if (!pending || factors.totp.length > 0) throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.wrongSetupCode);
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: pending.id, code });
+  if (error) throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.wrongSetupCode);
+
+  await repository.saveTwoFactorMethod(userId, "authenticator-app");
+  await repository.startStaffActivity(userId);
+  await writeAudit({ action: "ops.two-step-on", actor: { type: "staff", id: userId }, requestId: facts.requestId });
+}
+
+/** Every later log-in: the authenticator code. Nothing is remembered. */
+export async function verifyStaffTwoStep(userId: string, code: string, facts: RequestFacts): Promise<void> {
+  const supabase = await repository.userClient();
+  const factor = await verifiedAuthenticator(supabase);
+  if (!factor) throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.wrongAppCode);
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+  if (error) {
+    await writeAudit({ action: "ops.two-step-failed", actor: { type: "staff", id: userId }, requestId: facts.requestId });
+    throw new ExpectedProblem(HTTP_STATUS.badRequest, IDENTITY_MESSAGES.wrongAppCode);
+  }
+  await repository.startStaffActivity(userId);
+  await writeAudit({ action: "ops.log-in", actor: { type: "staff", id: userId }, requestId: facts.requestId });
 }
 
 /* ── Forgot password ──────────────────────────────────────────────────── */

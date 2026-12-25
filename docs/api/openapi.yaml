@@ -56,7 +56,7 @@ tags:
   - name: kyc
     description: Investment goals, ID check, profile, investor risk profile (module kyc)
   - name: ops
-    description: Staff only. Reviewing ID checks (module kyc)
+    description: Staff only. Staff log-in (module identity) and reviewing ID checks (module kyc). Customer accounts are refused; staff accounts are refused on every customer route.
   - name: webhooks
     description: Called by providers' servers, never by the app (module kyc)
 
@@ -1034,6 +1034,147 @@ paths:
         "500": { $ref: "#/components/responses/SomethingWentWrong" }
 
   # ── ops (staff) ───────────────────────────────────────────────────────────
+  /api/ops/auth/login:
+    post:
+      tags: [ops]
+      operationId: staffLogIn
+      summary: Staff log-in, step 1 (email and password).
+      description: Staff accounts only. A customer account gets the same 401 as a wrong password, so this route never tells which emails are staff. The session always ends with the browser (no "remember me"). Next, the authenticator code is always needed.
+      security: []
+      x-rate-limit: { max: 20, perSeconds: 900, by: ip, perEmail: "5 per 15 minutes" }
+      x-audit: [ops.log-in-password-ok, ops.log-in-failed, ops.log-in-refused-customer-account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { $ref: "#/components/schemas/Email" }
+                password: { type: string, minLength: 1, maxLength: 72 }
+            example: { email: reviewer@feenicks1.com, password: "••••••••" }
+      responses:
+        "200":
+          description: Password right. Next step, set up the authenticator (first log-in) or type its code.
+          content:
+            application/json:
+              example: { ok: true, nextStep: two-step }
+        "400": { $ref: "#/components/responses/BadInput" }
+        "401":
+          description: Wrong email or password, or not a staff account (the same answer).
+          content:
+            application/json:
+              example: { ok: false, message: "Incorrect email or password. Check them and try again." }
+        "403": { $ref: "#/components/responses/NotFromOurApp" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/ops/auth/two-step:
+    get:
+      tags: [ops]
+      operationId: staffTwoStepStatus
+      summary: Staff log-in, step 2. Does this staff account have an authenticator yet?
+      description: After the password (staff account only). A staff log-in step, so it doesn't need two-step itself.
+      x-two-step: not-checked
+      x-rate-limit: { max: 30, perSeconds: 60, by: user }
+      responses:
+        "200":
+          description: Set up (first log-in) or type the code.
+          content:
+            application/json:
+              example: { ok: true, hasAuthenticator: true }
+        "401": { $ref: "#/components/responses/NotLoggedIn" }
+        "403": { $ref: "#/components/responses/StaffOnly" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/ops/auth/two-step/setup:
+    post:
+      tags: [ops]
+      operationId: staffTwoStepSetup
+      summary: First staff log-in, start adding the authenticator app.
+      description: Only while the account has none. Once one is on, only an admin can remove it (npm run staff:role -- reset-two-step).
+      x-two-step: not-checked
+      x-rate-limit: { max: 5, perSeconds: 3600, by: user }
+      x-audit: [ops.two-step-setup-started]
+      responses:
+        "200":
+          description: The secret, for a QR code and to type by hand.
+          content:
+            application/json:
+              example: { ok: true, secret: JBSWY3DPEHPK3PXP, otpAuthUri: "otpauth://totp/Feenicks1%20staff:reviewer@feenicks1.com?secret=JBSWY3DPEHPK3PXP&issuer=Feenicks1%20staff" }
+        "400":
+          description: This account already has an authenticator.
+          content:
+            application/json:
+              example: { ok: false, message: "Two-step verification is already on." }
+        "401": { $ref: "#/components/responses/NotLoggedIn" }
+        "403": { $ref: "#/components/responses/StaffOnly" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/ops/auth/two-step/confirm:
+    post:
+      tags: [ops]
+      operationId: staffTwoStepConfirm
+      summary: First staff log-in, the code from the new authenticator. Two-step is on and the staff session starts.
+      x-two-step: not-checked
+      x-rate-limit: { max: 5, perSeconds: 900, by: user }
+      x-audit: [ops.two-step-on]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, pattern: "^\\d{6}$" }
+            example: { code: "731045" }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Wrong code.
+          content:
+            application/json:
+              example: { ok: false, message: "That code isn't right. Codes change every 30 seconds, so use the newest one." }
+        "401": { $ref: "#/components/responses/NotLoggedIn" }
+        "403": { $ref: "#/components/responses/StaffOnly" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
+  /api/ops/auth/two-step/verify:
+    post:
+      tags: [ops]
+      operationId: staffTwoStepVerify
+      summary: Every later staff log-in, the authenticator code. The staff session starts (15 minutes without activity ends it).
+      description: Nothing is remembered. Staff type the code every log-in.
+      x-two-step: not-checked
+      x-rate-limit: { max: 5, perSeconds: 900, by: user }
+      x-audit: [ops.log-in, ops.two-step-failed]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, pattern: "^\\d{6}$" }
+            example: { code: "731045" }
+      responses:
+        "200": { $ref: "#/components/responses/Done" }
+        "400":
+          description: Wrong code.
+          content:
+            application/json:
+              example: { ok: false, message: "That code isn't right. Use the newest code from your app." }
+        "401": { $ref: "#/components/responses/NotLoggedIn" }
+        "403": { $ref: "#/components/responses/StaffOnly" }
+        "429": { $ref: "#/components/responses/TooManyTries" }
+        "500": { $ref: "#/components/responses/SomethingWentWrong" }
+
   /api/ops/kyc:
     get:
       tags: [ops]

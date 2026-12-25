@@ -123,6 +123,23 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
   Screens may not import server code (ESLint), so staff pages got a narrow
   exception: they may import only `staffPage.ts`, nothing else from the server.
 
+### A0k. The staff two-step setup ran twice and lost the session
+- **Problem:** in the live test the authenticator code was refused with
+  "log in again". React runs a page's start-up effect twice in development,
+  so the page asked the server to start authenticator setup twice at the
+  same moment. The two requests clashed over the login session (Supabase
+  refreshes it on each call) and it was dropped.
+- **Fix:** `StaffTwoStepScreen` asks the server only once (`hasStarted`
+  ref). Lesson: a page effect that CHANGES something on the server must be
+  guarded so it runs once.
+
+### A0l. Our server could read staff roles but not give them
+- **Problem:** migration 5 gave the secret key only `select` on
+  `staff_roles`, so `npm run staff:role -- grant` would have failed.
+  Found while writing migration 8, before anyone used it.
+- **Fix:** migration 8 grants `insert, delete` on `staff_roles` to the
+  server. It still can't give roles to customer accounts (database trigger).
+
 ### A1. A password-reset session could have skipped two-step
 - **Problem:** Supabase's reset code logs the person in. If that session went
   into the normal login cookie, anyone who could read the victim's email

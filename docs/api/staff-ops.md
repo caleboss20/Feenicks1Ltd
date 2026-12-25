@@ -1,13 +1,45 @@
 # API: staff (ops), reviewing ID checks
 
-> **In simple words:** the doors only staff can use. Today: see the ID
-> checks waiting, open one (photos for 60 seconds), and approve or reject
-> it. The staff console screens come in build step 7; until then these are
-> used from tools.
+> **In simple words:** the doors only staff can use. Staff log in on their
+> own page (`/ops/login`) with a password and ALWAYS an authenticator code,
+> then see the ID checks waiting, open one (photos for 60 seconds), and
+> approve or reject it at `/ops/kyc`.
+
+## Staff accounts, apart from customers (migration 8)
+
+- Every account is a **customer** or **staff** (`profiles.account_kind`).
+  Staff accounts are made by an admin (`npm run staff:role -- make-staff`),
+  only from a new, unused account. Never the other way round.
+- **Customer routes refuse staff accounts** and **staff routes refuse
+  customer accounts** (`403`), checked by `secureRoute` on every request.
+- The customer log-in refuses staff accounts, and the staff log-in refuses
+  customer accounts, both with the same message as a wrong password.
+- Staff: no "remember me", no remembered device, the code every log-in, and
+  the session ends after **15 minutes without activity** (`401` "Your staff
+  session has ended. Please log in again."), checked by the server.
+
+## Staff log-in
+
+| Method and path | Rate limit | Answer | Audit |
+|---|---|---|---|
+| `POST /api/ops/auth/login` | 20 per 15 min per IP; 5 per 15 min per email | `200 { nextStep: "set-up-two-step" \| "two-step" }` | `ops.log-in-password-ok`, `ops.log-in-failed`, `ops.log-in-refused-customer-account` |
+| `GET /api/ops/auth/two-step` | 30/min | `200 { hasAuthenticator }` | |
+| `POST /api/ops/auth/two-step/setup` | 5/hour | `200 { secret, otpAuthUri }` (only while there is none) | `ops.two-step-setup-started` |
+| `POST /api/ops/auth/two-step/confirm` | 5 per 15 min | `200 {}`, two-step on, staff session starts | `ops.two-step-on` |
+| `POST /api/ops/auth/two-step/verify` | 5 per 15 min | `200 {}`, staff session starts | `ops.log-in`, `ops.two-step-failed` |
+
+The four steps after the password need the half-logged-in staff session
+from `POST /api/ops/auth/login` (they are staff log-in steps, so they skip
+the two-step check themselves). Log-out is `POST /api/auth/logout`, which
+also ends the staff session. A lost authenticator: an admin runs
+`npm run staff:role -- reset-two-step <email>`; the person sets up a new one
+at their next log-in.
+
+## Reviewing ID checks
 
 Shared rules: [README.md](README.md). Code: `src/server/modules/kyc/` (staff part of routes and service).
 
-## Who may call
+### Who may call
 
 All three need:
 - a login with **two-step on and passed**. Staff must have an authenticator

@@ -35,6 +35,12 @@ export const verifyEmailInput = z.object({ email, code: oneTimeCode });
 
 export const logInInput = loginSchema.extend({ password: z.string().min(1).max(72) });
 
+/** Staff log-in: no "remember me" (a staff session always ends with the browser). */
+export const staffLogInInput = z.object({
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+  password: z.string().min(1).max(72),
+});
+
 export const twoStepCodeInput = z.object({
   /** Kept for the screen's shape; the server finds the user's own factor itself. */
   challengeToken: z.string().max(100).optional(),

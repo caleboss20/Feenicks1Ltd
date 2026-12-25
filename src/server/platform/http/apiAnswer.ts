@@ -50,6 +50,7 @@ export const COMMON_MESSAGES = {
   twoStepNeeded: "Please confirm it's you with your two-step code, then try again.",
   pinNeeded: "Please enter your PIN, then try again.",
   staffOnly: "You don't have access to this.",
+  staffSessionEnded: "Your staff session has ended. Please log in again.",
   photoNotAccepted: "We couldn't use that photo. Take it again as a JPEG or PNG under 3 MB.",
 } as const;
 

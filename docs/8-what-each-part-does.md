@@ -150,15 +150,30 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
 - **Company:** staff can't quietly browse ID cards, and every decision can
   be explained to a regulator.
 
+### ✅ Staff accounts and the staff log-in (`/ops/login`)
+- **User (staff):** their own staff account and log-in page: password, then
+  ALWAYS a code from an authenticator app (set up on the first log-in), no
+  "remember me". Logged out after 15 minutes without activity. A lost phone:
+  an admin runs `npm run staff:role -- reset-two-step`.
+- **System:** every account is a customer or staff (`profiles.account_kind`,
+  migration 8). `secureRoute` refuses staff accounts on customer routes and
+  customer accounts on staff routes; each log-in page refuses the other kind
+  with the "wrong password" message. Only an admin turns a new, unused
+  account into staff; only staff accounts hold staff roles (a database
+  check). The 15 minutes are checked by the server (`staff_activity`).
+- **Company:** the separation real banks use: staff work never mixes with a
+  personal customer account, and a stolen staff password alone opens nothing.
+
 ### ✅ The staff review page (`/ops/kyc`)
 - **User (staff):** a plain, wide page for a laptop. The list of waiting
   checks (no names or photos), then one check: the customer's name, date of
   birth, gender and nationality next to the ID photos and the selfie. Approve,
   or Reject with a reason the customer will read. Both ask "are you sure?".
 - **System:** every staff page checks the visitor on the server first
-  (`requireStaffPage` in `src/server/platform/http/staffPage.ts`): reviewer
-  role and two-step done, or the page answers "not found" (404), the same as
-  a page that doesn't exist. The API checks again on every call. One rule for
+  (`requireStaffPage` in `src/server/platform/http/staffPage.ts`): a staff
+  account with the reviewer role, two-step done in this log-in, active in
+  the last 15 minutes. A staff member who must log in (again) goes to
+  `/ops/login`; anyone else gets "not found" (404). The API checks again on every call. One rule for
   both (`staffMayEnter` in `secureRoute.ts`). Not linked from customer
   screens, not listed by search engines, no-referrer so photo links don't leak.
 - **Company:** reviewers work in the same app, without a second system to

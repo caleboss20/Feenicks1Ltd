@@ -6,6 +6,7 @@
 | Word | What it means |
 |---|---|
 | **AAL1 / AAL2** | Supabase's "assurance level" for a login. AAL1: the password was right. AAL2: the password and a second code were right |
+| **Account kind** | Whether an account is a **customer** (signs up in the app) or **staff** (made by an admin). Each kind is refused on the other's pages and routes (`profiles.account_kind`, migration 8) |
 | **Account enumeration** | Finding out who has an account by watching how a site answers ("no such email"). We answer the same way either way |
 | **AML** | Anti-money laundering: the rules (Ghana's AML Act) that make financial companies know their customers and keep records, so criminal money can't be hidden |
 | **APP_ENV** | Our setting that says which copy of the app is running: `local`, `staging` or `production`. Production is the strictest |
@@ -101,6 +102,8 @@
 | **TOTP** | Time-based one-time password: the 6-digit code an authenticator app makes from a shared secret and the time |
 | **Trigger (database)** | A rule inside Postgres that runs automatically when a row is added, changed or deleted. Ours refuses any change to the audit log |
 | **Verdict** | Smile ID's answer for a job: `clear`, `attention`, `block` or `error`. Our staff still make the decision |
+| **Idle time-out** | Logging someone out after a while without activity. Staff: 15 minutes, checked by the server |
+| **TOTP / authenticator app** | A phone app (Google Authenticator, Microsoft Authenticator, 1Password) that shows a new 6-digit code every 30 seconds, worked out from a secret shared once by QR code |
 | **vitest** | The tool that runs our automatic tests (`npm test`) |
 | **Webhook** | A provider calling our server to tell us something happened, e.g. "payment paid" |
 | **WebAuthn** | The web standard for fingerprint and Face ID login using a key pair |

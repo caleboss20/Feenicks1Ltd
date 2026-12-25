@@ -7,6 +7,45 @@ Newest first. One entry per change.
 
 ---
 
+## 25 Dec 2026: staff accounts and the staff log-in (`/ops/login`), migration 8
+
+- **Why:** the founder asked for staff access "like the real thing", in the
+  same app: staff never use a customer account for staff work.
+- **What:**
+  - Migration 8 (approved by the founder, pushed, 8/8 online): every account
+    is a customer or staff (`profiles.account_kind`); `make_staff_account`
+    turns only a new, unused account into staff; staff roles only for staff
+    accounts; `staff_activity` and three functions for the 15-minute idle
+    end; the server may now add and remove roles.
+  - `secureRoute`: option `audience` ("customers" by default), so customer
+    routes refuse staff accounts and staff routes refuse customer accounts;
+    staff two-step never accepts a remembered device; staff routes check the
+    15 minutes on the server.
+  - Staff log-in: `POST /api/ops/auth/login` and the two-step routes under
+    `/api/ops/auth/two-step` (status, setup, confirm, verify); the customer
+    log-in now refuses staff accounts. Pages `/ops/login` and `/ops/two-step`;
+    the staff tools have "Log out" and log out after 15 idle minutes.
+  - `npm run staff:role` gained `make-staff` and `reset-two-step`; `list`
+    shows staff accounts.
+- **OWASP:** A01 (customer and staff accounts kept apart on every request;
+  roles only for staff accounts, enforced by the database), A07 (staff:
+  code every log-in, no remembered device, session ends with the browser and
+  after 15 idle minutes, server-checked; no hint which emails are staff),
+  A09 (staff log-ins, setup, role and account changes all audited).
+- **Checks:** typecheck, lint, 145 tests (new `secureRoute` tests for
+  accounts, audience, idle end), Redocly valid, `check:rls` **42/42** online.
+  **Live run** (approved by the founder) with a throwaway staff account and
+  a throwaway customer with an ID check waiting: customer log-in refused the
+  staff account and staff log-in refused the customer (both "incorrect email
+  or password"); staff log-in → authenticator setup → `/ops/kyc` → opened
+  the check (details and photos) → approved (database: approved, reviewer =
+  the staff account); the staff account got 403 on `/api/me` and a KYC
+  route; an ended staff session got 401 and the page went back to
+  `/ops/login`. Found and fixed a double setup in development (part 6, A0k).
+  Both test accounts, photos and rows deleted (0 left).
+
+---
+
 ## 25 Dec 2026: the staff review page (`/ops/kyc`)
 
 - **Why:** the review API existed, but there was no screen, so a real

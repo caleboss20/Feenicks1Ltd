@@ -20,6 +20,8 @@ function fakes(overrides: Partial<SecureRouteDependencies> = {}): SecureRouteDep
     assuranceLevel: async () => ({ current: "aal1" as const, next: "aal1" as const }),
     pinVerifiedAt: async () => null,
     staffRoles: async () => [],
+    accountKind: async () => "customer" as const,
+    staffStillActive: async () => true,
     takeRateLimitToken: async () => true,
     logUnexpectedError: vi.fn(),
     ...overrides,
@@ -248,37 +250,99 @@ describe("secureRoute: two-step (AAL2) and recent PIN", () => {
 describe("secureRoute: staff routes", () => {
   const ok = async () => answerSuccess({});
   const AAL2 = async () => ({ current: "aal2" as const, next: "aal2" as const });
+  const STAFF = async () => "staff" as const;
   const get = () => new Request(`${SITE}/api/ops/kyc`, { method: "GET" });
-
-  it("lets a reviewer with two-step passed through", async () => {
-    const route = createSecureRoute(fakes({ assuranceLevel: AAL2, staffRoles: async () => ["kyc_reviewer"] }))({
+  const reviewer = (overrides: Partial<SecureRouteDependencies> = {}) =>
+    createSecureRoute(fakes({ assuranceLevel: AAL2, accountKind: STAFF, staffRoles: async () => ["kyc_reviewer"], ...overrides }))({
       name: "ops", auth: "required", staff: ["kyc_reviewer", "admin"], handle: ok,
     });
-    expect((await route(get())).status).toBe(200);
+
+  it("lets a reviewer (staff account, two-step passed, active) through", async () => {
+    expect((await reviewer()(get())).status).toBe(200);
   });
 
-  it("refuses a customer, and a staff member with another role", async () => {
+  it("refuses a staff member without the role", async () => {
     for (const roles of [[], ["support"]] as const) {
-      const route = createSecureRoute(fakes({ assuranceLevel: AAL2, staffRoles: async () => [...roles] }))({
-        name: "ops", auth: "required", staff: ["kyc_reviewer"], handle: ok,
-      });
+      const route = reviewer({ staffRoles: async () => [...roles] });
       expect(await json(await route(get()))).toEqual({ status: 403, body: { ok: false, message: COMMON_MESSAGES.staffOnly } });
     }
   });
 
-  it("refuses a reviewer who never turned two-step on", async () => {
-    const route = createSecureRoute(fakes({ staffRoles: async () => ["kyc_reviewer"] }))({
-      name: "ops", auth: "required", staff: ["kyc_reviewer"], handle: ok,
-    });
-    expect((await route(get())).status).toBe(403);
+  it("refuses a customer account, even holding the role", async () => {
+    expect((await reviewer({ accountKind: async () => "customer" })(get())).status).toBe(403);
+    expect((await reviewer({ accountKind: async () => null })(get())).status).toBe(403);
   });
 
-  it("refuses to build a staff route without login, roles or two-step", () => {
+  it("refuses a reviewer who never turned two-step on", async () => {
+    expect((await reviewer({ assuranceLevel: async () => ({ current: "aal1", next: "aal1" }) })(get())).status).toBe(403);
+  });
+
+  it("never lets a remembered device stand in for staff two-step", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const assuranceLevel = vi.fn(async (_userId: string, _options?: { rememberedDeviceCounts: boolean }) => ({
+      current: "aal2" as const,
+      next: "aal2" as const,
+    }));
+    await reviewer({ assuranceLevel })(get());
+    for (const call of assuranceLevel.mock.calls) expect(call[1]).toEqual({ rememberedDeviceCounts: false });
+  });
+
+  it("ends a staff session after 15 minutes without activity", async () => {
+    expect(await json(await reviewer({ staffStillActive: async () => false })(get()))).toEqual({
+      status: 401,
+      body: { ok: false, message: COMMON_MESSAGES.staffSessionEnded },
+    });
+  });
+
+  it("doesn't keep an idle session alive on a refused request", async () => {
+    const staffStillActive = vi.fn(async () => true);
+    await reviewer({ staffRoles: async () => [], staffStillActive })(get());
+    expect(staffStillActive).not.toHaveBeenCalled();
+  });
+
+  it("refuses to build a staff route without login, roles or two-step, or for customers", () => {
     expect(() => createSecureRoute(fakes())({ name: "x", auth: "none", staff: ["admin"], handle: ok })).toThrow();
     expect(() => createSecureRoute(fakes())({ name: "x", auth: "required", staff: [], handle: ok })).toThrow();
     expect(() =>
       createSecureRoute(fakes())({ name: "x", auth: "required", staff: ["admin"], twoStep: "not-checked", handle: ok }),
     ).toThrow();
+    expect(() =>
+      createSecureRoute(fakes())({ name: "x", auth: "required", staff: ["admin"], audience: "customers", handle: ok }),
+    ).toThrow();
+    expect(() => createSecureRoute(fakes())({ name: "x", auth: "none", audience: "staff", handle: ok })).toThrow();
+  });
+});
+
+describe("secureRoute: customer and staff accounts stay apart", () => {
+  const ok = async () => answerSuccess({});
+  const get = () => new Request(`${SITE}/api/me`, { method: "GET" });
+
+  it("refuses a staff account on a customer route (the default)", async () => {
+    const route = createSecureRoute(fakes({ accountKind: async () => "staff" }))({ name: "me", auth: "required", handle: ok });
+    expect((await route(get())).status).toBe(403);
+  });
+
+  it("refuses a customer account on a staff log-in step", async () => {
+    const route = createSecureRoute(fakes())({ name: "ops.login-step", auth: "required", audience: "staff", twoStep: "not-checked", handle: ok });
+    expect((await route(get())).status).toBe(403);
+  });
+
+  it("lets customers use customer routes and lets remembered devices count for them", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const assuranceLevel = vi.fn(async (_userId: string, _options?: { rememberedDeviceCounts: boolean }) => ({
+      current: "aal1" as const,
+      next: "aal1" as const,
+    }));
+    const route = createSecureRoute(fakes({ assuranceLevel }))({ name: "me", auth: "required", handle: ok });
+    expect((await route(get())).status).toBe(200);
+    expect(assuranceLevel.mock.calls[0][1]).toEqual({ rememberedDeviceCounts: true });
+  });
+
+  it("doesn't read the account kind on open routes", async () => {
+    const accountKind = vi.fn(async () => "staff" as const);
+    const route = createSecureRoute(fakes({ accountKind }))({ name: "open", auth: "none", handle: ok });
+    expect((await route(get())).status).toBe(200);
+    expect(accountKind).not.toHaveBeenCalled();
   });
 });
 
@@ -424,14 +488,18 @@ describe("secureRoute: provider webhooks and big bodies", () => {
 
 describe("staffMayEnter: the one rule for staff routes and staff pages", () => {
   const on = { current: "aal2", next: "aal2" } as const;
-  it("lets in a reviewer with two-step on and done", () => {
-    expect(staffMayEnter(["kyc_reviewer"], on, ["kyc_reviewer", "admin"])).toBe(true);
+  const may = (over: Partial<Parameters<typeof staffMayEnter>[0]>) =>
+    staffMayEnter({ kind: "staff", roles: ["kyc_reviewer"], level: on, allowed: ["kyc_reviewer", "admin"], ...over });
+  it("lets in a staff account with the role and two-step on and done", () => {
+    expect(may({})).toBe(true);
   });
-  it("refuses the wrong role, no role, or two-step not done or not on", () => {
-    expect(staffMayEnter(["support"], on, ["kyc_reviewer"])).toBe(false);
-    expect(staffMayEnter([], on, ["kyc_reviewer"])).toBe(false);
-    expect(staffMayEnter(["kyc_reviewer"], { current: "aal1", next: "aal2" }, ["kyc_reviewer"])).toBe(false);
-    expect(staffMayEnter(["kyc_reviewer"], { current: "aal1", next: "aal1" }, ["kyc_reviewer"])).toBe(false);
-    expect(staffMayEnter(["kyc_reviewer"], { current: null, next: null }, ["kyc_reviewer"])).toBe(false);
+  it("refuses a customer account, the wrong role, no role, or two-step not done or not on", () => {
+    expect(may({ kind: "customer" })).toBe(false);
+    expect(may({ kind: null })).toBe(false);
+    expect(may({ roles: ["support"] })).toBe(false);
+    expect(may({ roles: [] })).toBe(false);
+    expect(may({ level: { current: "aal1", next: "aal2" } })).toBe(false);
+    expect(may({ level: { current: "aal1", next: "aal1" } })).toBe(false);
+    expect(may({ level: { current: null, next: null } })).toBe(false);
   });
 });

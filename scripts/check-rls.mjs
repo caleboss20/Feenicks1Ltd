@@ -139,6 +139,22 @@ try {
   check("Kofi can't write a fake Smile ID message",
     Boolean((await db.from("webhook_events").insert({ provider: "smileid", event_key: "fake", payload: {} })).error));
 
+  // Staff accounts (migration 8): a customer can't make themselves staff or fake a staff session.
+  check("Kofi can't make himself a staff account",
+    Boolean((await db.rpc("make_staff_account", { p_user_id: kofi.id })).error));
+  check("Kofi can't change his account kind",
+    (await db.from("profiles").update({ account_kind: "staff" }).eq("user_id", kofi.id).select("user_id")).data?.length !== 1);
+  check("Kofi can't give himself a staff role",
+    Boolean((await db.from("staff_roles").insert({ user_id: kofi.id, role: "kyc_reviewer" })).error));
+  check("Kofi can't read or start a staff session",
+    refused(await db.from("staff_activity").select("user_id").limit(1)) &&
+      Boolean((await db.rpc("start_staff_activity", { p_user_id: kofi.id })).error) &&
+      Boolean((await db.rpc("touch_staff_activity", { p_user_id: kofi.id, p_idle_seconds: 900 })).error));
+  check("even our server can't give a staff role to a customer account",
+    Boolean((await admin.from("staff_roles").insert({ user_id: kofi.id, role: "kyc_reviewer" })).error));
+  check("Kofi is still a customer after all that",
+    (await admin.from("profiles").select("account_kind").eq("user_id", kofi.id).single()).data?.account_kind === "customer");
+
   const anonymous = createClient(url, publishableKey, noSession);
   check("a logged-out visitor can't read profiles", refused(await anonymous.from("profiles").select("user_id").limit(1)));
   check("a logged-out visitor can't read customer details", refused(await anonymous.from("customer_details").select("user_id").limit(1)));

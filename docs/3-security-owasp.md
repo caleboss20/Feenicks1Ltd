@@ -37,6 +37,19 @@ route like `/api/ops/withdrawals/approve` himself.
   staff must have two-step on and passed. KYC review: never your own check,
   decided once (`review_kyc_submission`). 🔜 Money needs maker-checker (two
   different people, step 5).
+- ✅ **Staff accounts are separate from customer accounts** (migration 8):
+  customer routes refuse staff accounts and staff routes refuse customer
+  accounts (`secureRoute` option `audience`, on every request; unknown =
+  refused). Only an admin can make a new, unused account staff; only staff
+  accounts can hold roles (database trigger). Each log-in page refuses the
+  other kind with the "wrong password" message (no hint which emails are staff).
+- ✅ Staff two-step: always the code (a remembered device never counts for
+  staff), no "remember me", and the staff session ends after 15 minutes
+  without activity, checked by the server (`touch_staff_activity`). Lost
+  authenticator: only an admin resets it (`staff:role -- reset-two-step`).
+  Known limit: the very first authenticator is set up right after the first
+  password log-in, so the admin should create the account just before the
+  person logs in for the first time.
 - ✅ Staff pages (`/ops/…`) check the visitor on the server in every page
   (not the layout, which Next.js doesn't re-run between pages): reviewer
   role and two-step done, or "not found" (404), so outsiders can't tell the
@@ -308,7 +321,9 @@ through leaves money moved but not recorded.
 | A09 | Audit log that can't be edited or deleted; secrets removed from details | `platform/audit/auditLog.ts`, migration 1 (trigger) | `auditLog.test.ts`; `check:rls` (users can't read or write it) |
 | A01 | Staff-only routes (roles + two-step) | `secureRoute.ts` option `staff`, `secureRouteLive.ts` `staffRoles` | `secureRoute.test.ts` (4 staff tests) |
 | A01 | Staff pages: same rule, checked in each page, 404 for anyone else; not linked, noindex, no-referrer | `staffPage.ts`, `src/app/ops/`, `staffMayEnter` | `secureRoute.test.ts` (staffMayEnter); logged out → 404 (curl); ESLint rule |
-| A09 | Staff roles given/removed with an audit line | `scripts/staff-role.mjs` | code review |
+| A09 | Staff roles given/removed with an audit line | `scripts/staff-role.mjs` | code review; live run 25 Dec 2026 |
+| A01 | Customer and staff accounts kept apart; roles only for staff accounts | migration 8, `secureRoute.ts` option `audience`, `identity.service.ts` (both log-ins) | `secureRoute.test.ts` (8 new tests); `check:rls` 42/42 (6 new); live run: staff → customer route 403, each log-in refuses the other kind |
+| A07 | Staff: code every log-in, no remembered device, 15-minute idle end on the server | migration 8 (`staff_activity`), `secureRouteLive.ts`, `StaffSessionBar.tsx` | `secureRoute.test.ts`; live run: ended session → 401 and back to `/ops/login` |
 | A01 | KYC tables: own rows, limited columns; private buckets; 60-second staff links | migration 4, `kyc.repository.ts` | `check:rls`: 32/32 online, incl. 17 KYC and storage checks |
 | A05 | Photo uploads checked after login, by size and real type | `secureRoute.ts` option `photo`, `imageCheck.ts` | `secureRoute.test.ts` (6 photo tests), `imageCheck.test.ts` |
 | A06 | Risk score and "photos done" worked out on the server; selfie compared with the stored ID photo | `kyc.rules.ts`, `kyc.service.ts` | `kyc.test.ts` |

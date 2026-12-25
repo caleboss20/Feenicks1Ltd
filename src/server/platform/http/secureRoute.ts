@@ -26,8 +26,11 @@ import {
  *   4. Two-step?      ON BY DEFAULT for every logged-in route: a user who turned on
  *                     two-step login must have entered their code in this session
  *                     (Supabase "AAL2"). Only the route that checks that code opts out.
- *   5. Staff only?    (option `staff`) the user holds one of the listed staff roles, and
- *                     has two-step turned on AND passed (staff always need it)
+ *   4b. Whose account? customer routes refuse staff accounts and staff routes
+ *                     refuse customer accounts (option `audience`, "customers" by default)
+ *   5. Staff only?    (option `staff`) a staff account holding one of the listed roles,
+ *                     with two-step turned on AND passed in this login (a remembered
+ *                     device doesn't count for staff), and active in the last 15 minutes
  *   6. Recent PIN?    (option `recentPin`) the PIN was entered in the last 5 minutes
  *   7. Rate limit     at most N tries in a time window, per user or per IP address
  *   8. Photo          (option `photo`) only now, after all the checks above, is a
@@ -80,14 +83,26 @@ export type StaffRole = "support" | "kyc_reviewer" | "finance_maker" | "finance_
  * (staffPage.ts): the person holds one of the allowed roles AND has two-step
  * turned on AND passed in this login. "If enrolled" isn't enough for staff.
  */
-export function staffMayEnter(
-  roles: readonly StaffRole[],
-  level: { current: AssuranceLevel; next: AssuranceLevel },
-  allowed: readonly StaffRole[],
-): boolean {
+export function staffMayEnter({
+  kind,
+  roles,
+  level,
+  allowed,
+}: {
+  kind: AccountKind | null;
+  roles: readonly StaffRole[];
+  level: { current: AssuranceLevel; next: AssuranceLevel };
+  allowed: readonly StaffRole[];
+}): boolean {
   const hasRole = roles.some((role) => allowed.includes(role));
-  return hasRole && level.current === "aal2" && level.next === "aal2";
+  return kind === "staff" && hasRole && level.current === "aal2" && level.next === "aal2";
 }
+
+/** Customer (signs up in the app) or staff (made by an admin): profiles.account_kind, migration 8. */
+export type AccountKind = "customer" | "staff";
+
+/** A staff session ends after this long without activity (checked on the server, migration 8). */
+export const STAFF_IDLE_SECONDS = 15 * 60;
 
 /** A checked photo upload. */
 export type UploadedPhoto = {
@@ -152,8 +167,9 @@ export type SecureRouteOptions<Input> = {
    * Two-step check, on by default when auth is "required": if the user has
    * turned on two-step login (an authenticator app), this session must have
    * passed it (AAL2). "not-checked" is ONLY for the route where the two-step
-   * code itself is entered (POST /api/auth/login/verify); a code review must
-   * refuse it anywhere else.
+   * code itself is entered (POST /api/auth/login/verify, and the staff log-in
+   * steps under /api/ops/auth, which are for staff accounts only); a code
+   * review must refuse it anywhere else.
    */
   twoStep?: "aal2-if-enrolled" | "not-checked";
   /** true: the PIN must have been entered in the last 5 minutes (RECENT_PIN_SECONDS). Needs auth "required". */
@@ -163,6 +179,13 @@ export type SecureRouteOptions<Input> = {
    * two-step (staff must turn it on). Needs auth "required".
    */
   staff?: StaffRole[];
+  /**
+   * Whose accounts may call it (when auth is "required"). "customers" (the
+   * default): staff accounts are refused, so staff never use customer
+   * features. "staff": customer accounts are refused (the staff log-in steps
+   * and every route with `staff`).
+   */
+  audience?: "customers" | "staff";
   /**
    * The request is a photo upload (multipart/form-data) with the photo in the
    * form field "photo" and any other fields checked by `input`. Needs auth
@@ -183,7 +206,17 @@ export type SecureRouteDependencies = {
    * session has proved, `next` is what the user could reach. A user with two-step
    * on who only typed the password has current "aal1", next "aal2".
    */
-  assuranceLevel: (userId: string) => Promise<{ current: AssuranceLevel; next: AssuranceLevel }>;
+  assuranceLevel: (
+    userId: string,
+    options?: { rememberedDeviceCounts: boolean },
+  ) => Promise<{ current: AssuranceLevel; next: AssuranceLevel }>;
+  /** Customer or staff (null if it can't be read: refused). */
+  accountKind: (userId: string) => Promise<AccountKind | null>;
+  /**
+   * Staff only: true if the staff member was active in the last
+   * STAFF_IDLE_SECONDS, and resets the clock; false = their staff session has ended.
+   */
+  staffStillActive: (userId: string) => Promise<boolean>;
   /** When this user last entered the right PIN, or null if never (or after a reset). */
   pinVerifiedAt: (userId: string) => Promise<Date | null>;
   /** The staff roles this user holds (none for customers). */
@@ -207,6 +240,13 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
     if (options.staff && (options.staff.length === 0 || options.twoStep === "not-checked")) {
       throw new Error(`secureRoute ${options.name}: a staff route needs at least one role and two-step.`);
     }
+    if (options.staff && options.audience === "customers") {
+      throw new Error(`secureRoute ${options.name}: a staff route is for staff accounts (audience "staff").`);
+    }
+    if (options.audience && options.auth !== "required") {
+      throw new Error(`secureRoute ${options.name}: audience needs auth "required".`);
+    }
+    const audience = options.staff ? "staff" : (options.audience ?? "customers");
     if (options.photo && options.photo.maxBytes > MAX_PHOTO_BYTES) {
       throw new Error(`secureRoute ${options.name}: photo.maxBytes is above MAX_PHOTO_BYTES.`);
     }
@@ -241,8 +281,17 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
           throw new ExpectedProblem(HTTP_STATUS.unauthorized, COMMON_MESSAGES.notLoggedIn);
         }
 
+        // Customer and staff accounts never use each other's routes. Unknown → refused.
+        let kind: AccountKind | null = null;
+        if (user && options.auth === "required") {
+          kind = await dependencies.accountKind(user.id);
+          const wanted: AccountKind = audience === "staff" ? "staff" : "customer";
+          if (kind !== wanted) throw new ExpectedProblem(HTTP_STATUS.forbidden, COMMON_MESSAGES.staffOnly);
+        }
+
         if (checksTwoStep) {
-          const level = await dependencies.assuranceLevel(user!.id);
+          // A remembered device skips the code for customers, never for staff.
+          const level = await dependencies.assuranceLevel(user!.id, { rememberedDeviceCounts: kind !== "staff" });
           // Two-step turned on but not done in this session → no. Unknown level → no (fail closed).
           if (level.current === null || (level.next === "aal2" && level.current !== "aal2")) {
             throw new ExpectedProblem(HTTP_STATUS.unauthorized, COMMON_MESSAGES.twoStepNeeded);
@@ -250,10 +299,15 @@ export function createSecureRoute(dependencies: SecureRouteDependencies) {
         }
 
         if (options.staff) {
-          const level = await dependencies.assuranceLevel(user!.id);
+          const level = await dependencies.assuranceLevel(user!.id, { rememberedDeviceCounts: false });
           const roles = await dependencies.staffRoles(user!.id);
-          if (!staffMayEnter(roles, level, options.staff)) {
+          if (!staffMayEnter({ kind, roles, level, allowed: options.staff })) {
             throw new ExpectedProblem(HTTP_STATUS.forbidden, COMMON_MESSAGES.staffOnly);
+          }
+          // 15 minutes without activity → logged out of staff work (checked last, so a
+          // refused request never keeps a session alive).
+          if (!(await dependencies.staffStillActive(user!.id))) {
+            throw new ExpectedProblem(HTTP_STATUS.unauthorized, COMMON_MESSAGES.staffSessionEnded);
           }
         }
 
