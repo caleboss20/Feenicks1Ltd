@@ -573,5 +573,10 @@ project everywhere else, or a push would change those too.
 | Our own email sender (SMTP) | a provider + a sending domain | 🔜 **needed before real mode**, decision 16 in [4-decisions.md](4-decisions.md) | Unblocks the 3 emails; the built-in sender is for testing (a few emails an hour) |
 | `site_url` | `http://localhost:3000` | ✅ (same as online) | Set to the real `https://` address before launch |
 | Leaked-password protection | on | 🔜 paid plans only | Refuses passwords known from data leaks |
-| Project Settings → API keys | Add **`SUPABASE_SECRET_KEY`** to `.env.local` and Vercel | Rate limits, the audit log and PIN storage need it. Without it, every identity route answers "not available yet" (fail closed) |
-| (not Supabase) `.env.local` and Vercel | Add **`TRUSTED_DEVICE_SECRET`**: at least 32 random characters | Seals "remember this device". Without it no device is remembered; production refuses to start without it |
+
+**Secrets outside Supabase** (in `.env.local`, and in Vercel for production,
+never in git): `SUPABASE_SECRET_KEY` (rate limits, audit log, PIN storage;
+without it identity routes answer "not available yet") and
+`TRUSTED_DEVICE_SECRET` (seals "remember this device"; production refuses
+to start without it). Both set in `.env.local` on 25 Dec 2026. See
+[7-setup-and-checks.md](7-setup-and-checks.md).
