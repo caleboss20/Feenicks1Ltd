@@ -183,7 +183,7 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
 ### ✅ (switched off) Automatic ID check with Smile ID (server side)
 - **User:** after agreeing, Smile ID's live camera takes the selfie inside our
   screen; they see "We're checking your ID" and carry on. (The screen part
-  isn't built yet: decision 19 and the founder first.)
+  isn't built yet: decision 19 and the backend developer first.)
 - **System:** `KYC_PROVIDER=smileid` with complete settings switches it on;
   otherwise every check goes to staff as before. Our server makes a
   15-minute token with the customer's facts bound in, checks the sealed
@@ -192,7 +192,7 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
   reviewer sees the verdict (`clear`, `attention`, `block`, `error`) beside
   the photos. With Smile ID on, plain selfie uploads are refused.
 - **Company:** a fraud check (genuine card, face match, live person) a person
-  can't do by eye, paid per check; staff still decide until the founder and
+  can't do by eye, paid per check; staff still decide until the backend developer and
   CEO agree rules for automatic approval. Code: `kyc.smileid.ts` (the only
   file that talks to Smile ID), `kyc.verification.ts`, migration 6.
 
@@ -248,7 +248,7 @@ Status: ✅ built · 🔜 planned. The *how* is in parts 2, 3 and 5; the
 
 ### ✅ Migrations approved in plain words
 - **System:** every database change is a numbered file, explained, dry-run,
-  approved by the founder, pushed, then listed.
+  approved by the backend developer, pushed, then listed.
 - **Company:** no surprise changes to a database that will hold money.
 
 ### ✅ OWASP on every step, with a build log

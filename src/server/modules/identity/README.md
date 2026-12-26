@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Owner** | The founder, until the **Security** team exists |
+| **Owner** | The backend developer, until the **Security** team exists |
 | **Built in** | Build step 2 (see [docs/2-backend-architecture.md](../../../../docs/2-backend-architecture.md), section 2.18) |
 | **Status** | Built: sign-up, email code, log-in, two-step (authenticator app), remembered devices, log-out, password reset, PIN, Forgot PIN (email), auto-lock, `GET /api/me`, account step. Waiting: SMS codes, fingerprint, the device list |
 | **Replaces in the app** | authService, passwordResetService, securityService (PIN, authenticator, finish setup). Later: profileService |

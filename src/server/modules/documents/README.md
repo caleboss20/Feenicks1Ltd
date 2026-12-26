@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Owner** | The founder, until the **Operations** team exists |
+| **Owner** | The backend developer, until the **Operations** team exists |
 | **Built in** | Build step 6 (see [docs/2-backend-architecture.md](../../../../docs/2-backend-architecture.md), section 2.18) |
 | **Status** | Empty: nothing built yet |
 | **Replaces in the app** | statementService |

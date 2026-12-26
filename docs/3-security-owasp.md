@@ -336,7 +336,7 @@ through leaves money moved but not recorded.
 | A10 | Smile ID calls time out after 10 s; a refused package uses the session up and asks for a new selfie; unknown verdicts refused | `kyc.provider.ts` `smileFetch`, `kyc.verification.ts` | `kyc.smileid.test.ts` |
 | A10 | Fail closed: no secret key → 503; counter unreachable → refuse; unknown two-step level → weakest; bad cookie → not remembered | `rateLimit.ts`, `secureRouteLive.ts`, `trustedDevice.ts` | tests; by hand: routes without the key answered 503 |
 
-### The founder's rule for every build step (25 Dec 2026)
+### The backend developer's rule for every build step (25 Dec 2026)
 
 1. **Before coding:** name which of the ten risks the step touches, A01 first.
 2. **While coding:** build the guards as you go (`secureRoute` options, RLS,

@@ -8,7 +8,7 @@ import { IS_DEMO_MODE } from "./demoMode";
 /**
  * How many digits an email code has. Demo: 4 boxes, as in the design.
  * Live: 6, because Supabase Auth's email codes are 6 to 10 digits long and
- * can't be 4. Decided by the founder on 25 Dec 2026 (docs/4-decisions.md).
+ * can't be 4. Decided by the backend developer on 25 Dec 2026 (docs/4-decisions.md).
  */
 export const VERIFICATION_CODE_LENGTH = IS_DEMO_MODE ? 4 : 6;
 

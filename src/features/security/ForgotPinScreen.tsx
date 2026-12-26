@@ -12,7 +12,7 @@
  *   and***ley@gmail.com to confirm it's you.
  *
  * The code goes to the account's email, not by text message, until there is
- * an SMS provider (founder's decision, 25 Dec 2026). Email is used in demo
+ * an SMS provider (backend developer's decision, 25 Dec 2026). Email is used in demo
  * mode too, so both modes say the same thing.
  *
  *   ┌ 🛡 Only your PIN changes. ┐     ← reassurance

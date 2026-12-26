@@ -73,7 +73,7 @@ Restart `npm run dev` after any change to `.env.local`.
 
 They live in `supabase/config.jsonc` and `supabase/templates/`, not in the
 dashboard. To change one: edit the file, `npx supabase config diff` (read-only
-preview), founder's yes, `npx supabase config push --yes`, then `config diff`
+preview), backend developer's yes, `npx supabase config push --yes`, then `config diff`
 again. Never click a login setting in the dashboard: the next push would
 undo it. Status of each setting: [part 2, section 2.19](2-backend-architecture.md).
 Real mode still needs our own email sender (decision 16).
@@ -84,7 +84,7 @@ Every route lives in a module (`src/server/modules/<name>/`) and goes through
 `secureRoute`. You get every guard by using it; you can't skip one by
 accident.
 
-1. **Name the risks first** (founder's rule): which OWASP Top 10 items does
+1. **Name the risks first** (backend developer's rule): which OWASP Top 10 items does
    this touch? Start with A01: whose data is this?
 2. **Schema** in `<name>.schema.ts` (zod): exact types, lengths, allowed values.
 3. **Rules** in `<name>.rules.ts`: plain functions, no database, easy to test.
@@ -131,9 +131,9 @@ raw error.
    nothing by itself (part 6, A0).
 3. A privacy test: add checks to `scripts/check-rls.mjs` (and to
    `supabase/tests/` for pgTAP).
-4. Explain it to the founder in plain words, then
+4. Explain it to the backend developer in plain words, then
    `npx supabase db push --remote --dry-run`.
-5. **Only after the founder's yes:** `npx supabase db push --remote --yes`,
+5. **Only after the backend developer's yes:** `npx supabase db push --remote --yes`,
    then `npx supabase migration list --remote` (local and remote must match).
 
 ## 7.6 The checks (all must pass before a commit)
@@ -160,7 +160,7 @@ Then the checklist at the end of [part 3](3-security-owasp.md), and a
 > with one command. Each change is written in the permanent audit log, so we
 > can always see who had access to customers' IDs, and when.
 
-**Who decides:** the founder (decision 18). Never give or remove a role
+**Who decides:** the backend developer (decision 18). Never give or remove a role
 without their yes: it changes who can see customers' ID photos.
 
 ### The roles
@@ -260,6 +260,6 @@ where role = 'kyc_reviewer'
 ## 7.7 Commit and push
 
 - Commit with the company email, and a message saying what and why.
-- `git push` only after the founder says yes.
+- `git push` only after the backend developer says yes.
 - If a push fails with a network error, check `git status -sb` before trying
   again: "ahead 2" means nothing arrived.

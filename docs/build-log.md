@@ -23,10 +23,10 @@ Newest first. One entry per change.
 
 ## 25 Dec 2026: staff accounts and the staff log-in (`/ops/login`), migration 8
 
-- **Why:** the founder asked for staff access "like the real thing", in the
+- **Why:** the backend developer asked for staff access "like the real thing", in the
   same app: staff never use a customer account for staff work.
 - **What:**
-  - Migration 8 (approved by the founder, pushed, 8/8 online): every account
+  - Migration 8 (approved by the backend developer, pushed, 8/8 online): every account
     is a customer or staff (`profiles.account_kind`); `make_staff_account`
     turns only a new, unused account into staff; staff roles only for staff
     accounts; `staff_activity` and three functions for the 15-minute idle
@@ -48,7 +48,7 @@ Newest first. One entry per change.
   A09 (staff log-ins, setup, role and account changes all audited).
 - **Checks:** typecheck, lint, 145 tests (new `secureRoute` tests for
   accounts, audience, idle end), Redocly valid, `check:rls` **42/42** online.
-  **Live run** (approved by the founder) with a throwaway staff account and
+  **Live run** (approved by the backend developer) with a throwaway staff account and
   a throwaway customer with an ID check waiting: customer log-in refused the
   staff account and staff log-in refused the customer (both "incorrect email
   or password"); staff log-in → authenticator setup → `/ops/kyc` → opened
@@ -63,7 +63,7 @@ Newest first. One entry per change.
 ## 25 Dec 2026: the staff review page (`/ops/kyc`)
 
 - **Why:** the review API existed, but there was no screen, so a real
-  customer's ID check would wait for ever. The founder asked for a staff page
+  customer's ID check would wait for ever. The backend developer asked for a staff page
   in the same app and will be the first reviewer.
 - **What:** `/ops/kyc` (waiting checks, oldest first, no names or photos)
   and `/ops/kyc/<id>` (details next to the ID photos and selfie; Approve, or
@@ -82,14 +82,14 @@ Newest first. One entry per change.
 - **How to change reviewers later:** docs/7-setup-and-checks.md, 7.6b
   (grant the new person, check, then revoke the old one; all audited).
 - **Not done yet:** a reviewer walking through it on the live project. That
-  needs the role given to the founder's account (two-step on first), with the
-  founder's yes.
+  needs the role given to the backend developer's account (two-step on first), with the
+  backend developer's yes.
 
 ---
 
 ## 25 Dec 2026: privacy check 36/36, live-mode test of the new order, no codes on screen
 
-- **Privacy check online:** `npm run check:rls` (approved by the founder):
+- **Privacy check online:** `npm run check:rls` (approved by the backend developer):
   **36 of 36 passed**, including the 4 new Smile ID checks (customers can't
   read the verdict, the camera session or Smile ID's messages, or write a fake
   one). Its test users were deleted.
@@ -104,7 +104,7 @@ Newest first. One entry per change.
   deleted (0 left; its audit lines stay, as the audit log can't be edited).
   Not covered: the real sign-up email (the email sender, decision 16, isn't
   set up), the PIN and two-step steps (unchanged by the reorder).
-- **No codes on screen (founder: showing "(ref 4K4QHJPW)" to a customer is
+- **No codes on screen (backend developer: showing "(ref 4K4QHJPW)" to a customer is
   very bad):** the app no longer adds the error reference to messages; it is
   kept for support tools and logs (part 6, A0i).
 - **OWASP:** A01 (order enforced by the server, proved live), A09/A10 (errors
@@ -116,7 +116,7 @@ Newest first. One entry per change.
 
 ## 25 Dec 2026: "Fill Your Profile" before the ID check (decision 19, migration 7)
 
-- **What:** the founder approved the reorder ("lets build the reorder well
+- **What:** the backend developer approved the reorder ("lets build the reorder well
   keeping same ui design"). New order: why investing → Fill Your Profile →
   Verify your identity (residency, ID photos, selfie) → You're all set →
   PIN → two-step. Same screens, colours and wording; only the links between
@@ -124,7 +124,7 @@ Newest first. One entry per change.
   - App and server: `ACCOUNT_STEPS` in `accountProgress.ts`; goals now lead to
     the profile, the profile to the ID check, the selfie (or Smile ID's
     package) to the PIN. `stepAfterProfile`, `stepInNewOrder`.
-  - Database (migration 7, approved by the founder, pushed; 7/7 match online):
+  - Database (migration 7, approved by the backend developer, pushed; 7/7 match online):
     the new order in `account_step_position`, and people waiting at the ID
     check without a profile moved back to the profile.
   - "You're all set" now works after a refresh: it reads the name and gender
@@ -171,7 +171,7 @@ Newest first. One entry per change.
   - `secureRoute` options `caller: "provider"` (webhooks: no same-site check,
     signature instead) and `maxBodyBytes` (big bodies read after login);
   - reviewers see Smile ID's verdict in `GET /api/ops/kyc/{id}`;
-  - migration 6 (approved by the founder, pushed, 6/6 match online): verdict
+  - migration 6 (approved by the backend developer, pushed, 6/6 match online): verdict
     and camera-session columns on `kyc_submissions`, a unique job id,
     `webhook_events` (RLS on, no user rights, server key only).
 - **OWASP risks handled, in simple words:**
@@ -204,7 +204,7 @@ Newest first. One entry per change.
 
 ---
 
-## 25 Dec 2026: founder decides the selfie step (Smile ID standard, strict mode)
+## 25 Dec 2026: backend developer decides the selfie step (Smile ID standard, strict mode)
 
 - **What:** recorded in part 4 (Decided): the selfie step will use Smile ID's
   camera in strict mode (active liveness), with no gallery upload, "We're
@@ -222,7 +222,7 @@ Newest first. One entry per change.
   "submit from your backend", theming, Smile Links). Recorded in part 4,
   "Decision 17 in detail": recommended Document Verification + AML
   Monitoring, with Smile ID's camera inside our own selfie step in our
-  colours, waiting for the CEO (contract) and the founder (selfie screen).
+  colours, waiting for the CEO (contract) and the backend developer (selfie screen).
 - **OWASP risks noted for the build:** A08 (the webhook signature doesn't
   cover the body, so results are fetched from Smile ID's API by job id);
   A06 (deliveries repeat and arrive out of order: record each job once);
@@ -278,11 +278,11 @@ Newest first. One entry per change.
     Demo mode unchanged.
   - **Migration 4** (`…04_kyc.sql`): `customer_details`, `kyc_submissions`,
     `risk_profiles`, `staff_roles`, `review_kyc_submission()`, private
-    buckets `kyc-documents` and `avatars`. Pushed after the founder's yes.
+    buckets `kyc-documents` and `avatars`. Pushed after the backend developer's yes.
   - **Migration 5** (`…05_server_access.sql`): the privacy check found that
     our server's key had **no rights on any table** (this project gives none
     by itself), so real mode would have failed everywhere. Migration 5
-    grants exactly what the code does per table. Pushed after the founder's
+    grants exactly what the code does per table. Pushed after the backend developer's
     yes. Story in part 6, A0.
 - **OWASP risks handled:**
   - **A01 access:** customers read only their own KYC rows and never photo
@@ -318,7 +318,7 @@ Newest first. One entry per change.
 ## 25 Dec 2026: Forgot PIN by email on screen, Supabase login settings in code
 
 - **What:**
-  - **Forgot PIN screens say "email"** (founder's request), in both modes:
+  - **Forgot PIN screens say "email"** (backend developer's request), in both modes:
     "We'll email a 6-digit code to dem***two@example.test to confirm it's
     you." and "We've emailed a 6-digit code to …. Enter it below to reset
     your PIN." The text-message bubble picture became an envelope in the
@@ -326,7 +326,7 @@ Newest first. One entry per change.
     where the screen would have shown "your phone" with no number.
   - **Supabase login settings moved into code** (`supabase/config.jsonc`)
     and checked against the online project with `config diff`. It found
-    **8-digit codes online** (the app needs 6). After the founder's yes,
+    **8-digit codes online** (the app needs 6). After the backend developer's yes,
     pushed: 6 digits, 10-minute codes, passwords 8+ with a letter and a
     number. `config diff` afterwards: only the email templates differ.
   - **Our 3 emails** (`supabase/templates/`) written: each shows the code,
@@ -366,7 +366,7 @@ Newest first. One entry per change.
   - [8-what-each-part-does.md](8-what-each-part-does.md): each feature and
     guard, for the user, the system and the company.
   - Part 3 gains "How it is built": the path of every request, a table from
-    each OWASP risk to its guard, file and proof, and the founder's rule.
+    each OWASP risk to its guard, file and proof, and the backend developer's rule.
 - **Also recorded:** both step-2 commits pushed to GitHub (the first push
   dropped mid-way; checked and retried).
 - **Design changed:** none. **Code changed:** none.
@@ -394,7 +394,7 @@ Newest first. One entry per change.
   - **Auto-lock on the server:** `POST /api/security/lock`, and every new
     log-in, clear "PIN entered", so the PIN is asked again on the server too.
   - **Migration 3** (`20261225000003_devices_and_pin_reset.sql`), **applied
-    online** after the founder's yes (dry run first; `migration list` shows
+    online** after the backend developer's yes (dry run first; `migration list` shows
     all three migrations on both sides): three server-only columns on
     `security_settings`.
   - **Privacy check without Docker:** `npm run check:rls`.
@@ -433,7 +433,7 @@ Newest first. One entry per change.
   8. Docs and build log updated: ✅
 - **Design changed:** none. Demo mode unchanged. With demo mode off only, the
   Forgot PIN screen still says "We'll text a code to your phone" while the
-  code goes by email: the wording waits for the founder.
+  code goes by email: the wording waits for the backend developer.
 - **Checked:**
   - `npm test`: 69 tests passed in 7 files (new: the sealed device cookie,
     the Forgot-PIN pass, the new setting).
@@ -442,7 +442,7 @@ Newest first. One entry per change.
     log-in → "Why are you investing?", no console errors.
   - The new routes, called by hand: logged out → 401, bad input → 400,
     `no-store` on `/api/me`, wrong method → 405.
-  - **Privacy check, after the founder added both secrets and said yes:**
+  - **Privacy check, after the backend developer added both secrets and said yes:**
     `npm run check:rls` passed **16 of 16**. One test user's deletion hit a
     dropped connection; it was deleted by hand (0 test users left), and the
     script now retries deletions 3 times.
@@ -457,10 +457,10 @@ Newest first. One entry per change.
 
 - **What:**
   - **Migration 1 applied** to the online project FEENICKS1LTD, after the
-    founder read it and said yes (dry run first, then `migration list` showed
+    backend developer read it and said yes (dry run first, then `migration list` showed
     it on both sides).
   - **Migration 2** (`20261223000002_identity.sql`), **applied online** after
-    the founder's yes (dry run first, `migration list` shows it on both
+    the backend developer's yes (dry run first, `migration list` shows it on both
     sides): `profiles` (the
     account's step) and `security_settings` (PIN hash, tries, lock, last PIN
     time, two-step method), made for each new user by a trigger. RLS on;
@@ -500,7 +500,7 @@ Newest first. One entry per change.
     and without the secret key → 503 "not available yet" (fails closed).
 - **Problems met:** the first `db push` was refused by the CLI because it
   can't ask "Y/n" when run by an agent. It was run again with `--yes` after
-  the founder's yes.
+  the backend developer's yes.
 - **Not done yet:**
   - The privacy test `supabase/tests/identity_rls.test.sql` is written but
     **not run yet**: `npx supabase test db --remote` needs Docker Desktop,
@@ -512,7 +512,7 @@ Newest first. One entry per change.
   - `useCurrentAccount` still reads the demo store, so with demo mode off the
     logged-in screens can't open yet (needs `GET /api/me`).
   - SMS, Forgot PIN, fingerprint and devices.
-- **Next:** `GET /api/me` and the founder's answers to questions 13 to 15,
+- **Next:** `GET /api/me` and the backend developer's answers to questions 13 to 15,
   then build step 3, KYC.
 
 ---
@@ -587,7 +587,7 @@ Newest first. One entry per change.
 
 - **What:** created `docs/` with start-here, the frontend guide, the backend
   architecture, the OWASP security guide, decisions and the word list.
-- **Why:** the founder must understand and explain every part of the
+- **Why:** the backend developer must understand and explain every part of the
   architecture; every later change updates these docs in the same commit.
 - **Code changed:** none. No screens, styles or wording touched.
 - **Checked:** facts in part 1 read from the code (`investmentPackages.ts`,

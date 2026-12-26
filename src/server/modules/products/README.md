@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Owner** | The founder, until the **Investments** team exists |
+| **Owner** | The backend developer, until the **Investments** team exists |
 | **Built in** | Build step 4 (see [docs/2-backend-architecture.md](../../../../docs/2-backend-architecture.md), section 2.18) |
 | **Status** | Empty: nothing built yet |
 | **Replaces in the app** | investmentPackages.ts (read from the database instead) |

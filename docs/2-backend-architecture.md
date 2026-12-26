@@ -336,9 +336,9 @@ if the checker is the same person as the maker.
   `advance_account_step` (only forward) and `record_wrong_pin`.
 - `supabase/tests/identity_rls.test.sql`: proves Kofi can't read Ama's rows.
 
-**How a migration reaches Supabase:** the agent shows the founder the file
+**How a migration reaches Supabase:** the agent shows the backend developer the file
 in plain words and runs `npx supabase db push --remote --dry-run`. Only after
-the founder says yes does it run `npx supabase db push --remote --yes`, then
+the backend developer says yes does it run `npx supabase db push --remote --yes`, then
 `npx supabase migration list --remote` to confirm. (CLI v3 works on a local
 database unless told `--remote`.)
 
@@ -530,7 +530,7 @@ with no values.
 
 - Every unexpected error is logged with a **reference number**. The user sees
   only "Something went wrong. Please try again in a moment.", never a code
-  (founder, 25 Dec 2026). The reference stays in the answer for support tools
+  (backend developer, 25 Dec 2026). The reference stays in the answer for support tools
   and in our logs (`ApiFailure.reference` in `src/lib/apiClient.ts`).
 - Logs never contain passwords, PINs, codes, full card or ID numbers.
 - A monitoring tool (e.g. Sentry) alerts us when a route keeps failing.
@@ -582,10 +582,10 @@ it grows with teams are in [part 5](5-code-organisation.md).
 > code lasts, the emails, two-step) now live in our code, in
 > `supabase/config.jsonc` and `supabase/templates/`, so every change is
 > reviewed in git like code. They are sent to the online project with
-> `supabase config push`, after a preview and the founder's yes.
+> `supabase config push`, after a preview and the backend developer's yes.
 
 **How to change one:** edit `supabase/config.jsonc` → `npx supabase config diff`
-(read-only preview of the online differences) → founder's yes →
+(read-only preview of the online differences) → backend developer's yes →
 `npx supabase config push --yes` → `config diff` again (should show nothing).
 The file also declares local-only defaults; keep it matching the online
 project everywhere else, or a push would change those too.

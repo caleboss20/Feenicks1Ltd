@@ -1,7 +1,7 @@
 # Who must review changes to each part of Feenicks1 (docs/5-code-organisation.md, 5.7).
 #
 # In simple words: GitHub asks the people named here to approve a pull request
-# that touches their files. Today everything belongs to the founder. When a
+# that touches their files. Today everything belongs to the backend developer. When a
 # team exists (Finance, Payments, Security...), replace the name on its lines.
 # The last matching line wins, so the general rule comes first.
 

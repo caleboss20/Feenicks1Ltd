@@ -106,7 +106,7 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 
 ### A0i. Customers saw error codes ("… (ref 4K4QHJPW)")
 - **Problem:** the app added the server's error reference to the message on
-  screen. The founder: showing it to a customer is very bad (it looks broken
+  screen. The backend developer: showing it to a customer is very bad (it looks broken
   and means nothing to them).
 - **Fix:** `apiClient.ts` keeps the reference on the failure (`reference`) for
   support tools and our logs, and shows only the plain message.
@@ -220,7 +220,7 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
   it before writing it.
 
 ### A7. `Get-Random` is not good enough for secrets
-- **Problem:** the first PowerShell line given to the founder to make
+- **Problem:** the first PowerShell line given to the backend developer to make
   `TRUSTED_DEVICE_SECRET` used `Get-Random`, which is not a secure random
   source.
 - **Fix:** replaced with `System.Security.Cryptography.RandomNumberGenerator`
@@ -240,7 +240,7 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 - **How we found it:** `npx supabase config diff`, a read-only comparison of
   our config file with the online project, before changing anything.
 - **Fix:** the settings now live in `supabase/config.jsonc`, matching the
-  online project everywhere except the fixes; after the founder's yes, 6
+  online project everywhere except the fixes; after the backend developer's yes, 6
   digits, 600 seconds and the password rules were pushed, and checked again.
 - **Lesson:** settings clicked in a dashboard drift. Keep them in code and
   compare before trusting them.
@@ -259,14 +259,14 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 - **Problem:** the screens (demo) use 4-digit codes; Supabase's email codes
   are at least 6 digits.
 - **Fix:** `VERIFICATION_CODE_LENGTH` is 4 in demo and 6 with demo mode off.
-  The founder decided to keep 6 (decision of 25 Dec 2026). Can be changed.
+  The backend developer decided to keep 6 (decision of 25 Dec 2026). Can be changed.
 - **Where:** `src/config/verification.ts`.
 
 ### B2. No SMS provider yet
 - **Problem:** text-message codes (two-step by SMS, reset by SMS, Forgot PIN
   by SMS) need an SMS company we haven't chosen.
 - **Fix:** with demo mode off, SMS options answer "not available yet";
-  Forgot PIN uses an email code instead, and its screens say so (founder's
+  Forgot PIN uses an email code instead, and its screens say so (backend developer's
   request, 25 Dec 2026). The screen used to show the profile phone number,
   which the server doesn't keep yet, so in live mode it would have said
   "We'll text a code to your phone" with no number. It now shows the
@@ -277,7 +277,7 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
   (`HostedMutationConsentRequiredError`). The CLI v3 also works on a local
   database by default.
 - **Fix:** always `--remote`; dry run first; push with `--yes` **only after
-  the founder's yes**; then `npx supabase migration list --remote`.
+  the backend developer's yes**; then `npx supabase migration list --remote`.
 - **Lesson:** the "Y/n" is a safety net. We replaced it with a human yes,
   not with nothing.
 
@@ -302,7 +302,7 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 
 ## C. Tools, the computer and the network
 
-### C1. Docker can't run on the founder's computer
+### C1. Docker can't run on the backend developer's computer
 - **Problem:** the database privacy test (pgTAP,
   `supabase/tests/identity_rls.test.sql`) needs Docker Desktop.
 - **Fix:** a second privacy check that needs no Docker:
@@ -339,7 +339,7 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
   unknown counts as the weakest level (fail closed).
 
 ### C5. `.env.local` "isn't there"
-- **Problem:** the founder couldn't see `.env.local` (or `.env`) in VS Code.
+- **Problem:** the backend developer couldn't see `.env.local` (or `.env`) in VS Code.
 - **Why:** files starting with a dot are hidden in some views, and VS Code may
   have another copy of the project open, or hide the file through
   `files.exclude`.
@@ -387,6 +387,6 @@ Groups: [Security design](#a-security-design-holes-found-before-they-shipped) ·
 - **Lesson:** add new numbered sections at the end of a part.
 
 ### D3. Migrations on a money app need a human yes
-- **Rule (founder):** each migration is explained in plain words, dry-run,
+- **Rule (backend developer):** each migration is explained in plain words, dry-run,
   approved, pushed, then listed. So far: 3 migrations, 3 yeses, all listed on
   both sides.

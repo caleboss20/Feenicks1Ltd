@@ -29,7 +29,7 @@ investor?** Start with 8.
 
 1. **The design does not change.** The customer screens, styles and wording
    stay as they are. The backend connects through the `…Service.ts` files
-   only (see part 1). A design change happens only when the founder asks for it.
+   only (see part 1). A design change happens only when the backend developer asks for it.
 2. **Document as we build.** Every backend change updates the part of these
    docs it touches, adds a line to [build-log.md](build-log.md), and adds any
    problem met to [6-challenges-and-fixes.md](6-challenges-and-fixes.md), in

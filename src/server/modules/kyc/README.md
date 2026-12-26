@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| **Owner** | The founder, until the **Compliance** team exists |
+| **Owner** | The backend developer, until the **Compliance** team exists |
 | **Built in** | Build step 3 (see [docs/2-backend-architecture.md](../../../../docs/2-backend-architecture.md), section 2.18) |
 | **Status** | Built: goals, ID document, ID photos, selfie, profile (one phone per account, picture), risk profile, onboarding finished, `GET /api/me`, staff review, Smile ID server side (switched off). Waiting: Smile ID keys, the name order (decision 19) and the Smile ID camera screen (decision 17), terms acceptances (with packages, step 4), a screen telling a rejected customer what to redo (design, decision 18) |
 | **Replaces in the app** | kycService, investorProfileService (live branches) |
@@ -85,7 +85,7 @@ once, only by a `kyc_reviewer` or `admin`, never your own.
 Staff have their own staff accounts, separate from customers (migration 8):
 the account is created in the Supabase dashboard, made staff with
 `npm run staff:role -- make-staff`, and the person logs in at `/ops/login`
-and sets up their authenticator the first time. Then, with the founder's yes:
+and sets up their authenticator the first time. Then, with the backend developer's yes:
 
 ```bash
 npm run staff:role -- grant person@company.com kyc_reviewer

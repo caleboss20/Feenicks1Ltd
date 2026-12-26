@@ -11,7 +11,7 @@ import type { Fetcher } from "./kyc.smileid";
  * every ID. With KYC_PROVIDER=smileid and complete Smile ID settings,
  * Smile ID's camera takes the selfie, Smile ID checks the ID, the face match
  * and liveness, and its verdict is shown to the reviewer. Staff still make
- * the decision (automatic approval waits for rules the founder and CEO agree,
+ * the decision (automatic approval waits for rules the backend developer and CEO agree,
  * decision 17).
  */
 

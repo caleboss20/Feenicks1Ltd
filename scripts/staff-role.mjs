@@ -15,7 +15,7 @@
  * in the permanent audit log ("ops.staff-role-granted" / "-revoked").
  *
  * Because this changes who can see customers' IDs on the live project, run it
- * only with the founder's yes (docs/4-decisions.md, decision 18).
+ * only with the backend developer's yes (docs/4-decisions.md, decision 18).
  *
  * Needs, in .env.local (read by Node itself through --env-file; this script
  * never prints them): NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY.

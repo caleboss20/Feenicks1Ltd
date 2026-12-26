@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Owner** | The founder, until the **Payments** team exists |
+| **Owner** | The backend developer, until the **Payments** team exists |
 | **Built in** | Build step 5 (see [docs/2-backend-architecture.md](../../../../docs/2-backend-architecture.md), section 2.18) |
 | **Status** | Empty: nothing built yet |
 | **Replaces in the app** | withdrawalService |
