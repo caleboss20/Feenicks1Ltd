@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Feenicks1 backend: progress report</title>
+<!--
+  Report for the CEO, 26 Dec 2026. Printed to PDF with a headless browser:
+  docs/reports/2026-12-26-ceo-backend-report.pdf. Facts come from
+  docs/build-log.md, docs/3-security-owasp.md and docs/4-decisions.md.
+-->
+<style>
+  @page { size: A4; margin: 18mm 17mm 18mm 17mm; }
+  :root {
+    --green: #0f3b2e; --green-soft: #e8f0ec; --gold: #b8901f; --gold-soft: #faf4e2;
+    --ink: #1b1f1d; --muted: #5b6460; --line: #d9dfdc;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; margin: 0; background: #fff; }
+  h1, h2, h3 { color: var(--green); line-height: 1.2; }
+  h2 { font-size: 16pt; margin: 0 0 4mm; padding-bottom: 2mm; border-bottom: 2px solid var(--gold); }
+  h3 { font-size: 11.5pt; margin: 5mm 0 2mm; }
+  p { margin: 0 0 3mm; }
+  ul { margin: 0 0 3mm; padding-left: 5mm; }
+  li { margin-bottom: 1mm; }
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  .simple { background: var(--green-soft); border-left: 3px solid var(--green); padding: 3mm 4mm; margin: 0 0 4mm; }
+  .simple b:first-child { color: var(--green); }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 4mm; font-size: 9.5pt; }
+  th { text-align: left; background: var(--green); color: #fff; padding: 2mm 2.5mm; font-weight: 600; }
+  td { padding: 2mm 2.5mm; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr { page-break-inside: avoid; }
+  .tag { display: inline-block; font-size: 8pt; font-weight: 700; padding: 0.3mm 2mm; border-radius: 2mm; white-space: nowrap; }
+  .done { background: var(--green-soft); color: var(--green); }
+  .off { background: var(--gold-soft); color: #7a5c0c; }
+  .figures { display: flex; gap: 4mm; margin: 0 0 5mm; }
+  .figure { flex: 1; border-top: 2px solid var(--gold); padding-top: 2mm; }
+  .figure .n { font-size: 20pt; font-weight: 700; color: var(--green); line-height: 1.1; }
+  .figure .l { font-size: 8.5pt; color: var(--muted); }
+  .flow { display: flex; align-items: stretch; gap: 2mm; margin: 2mm 0 5mm; font-size: 9pt; }
+  .flow div { flex: 1; border: 1px solid var(--line); border-radius: 2mm; padding: 2.5mm; }
+  .flow div b { color: var(--green); display: block; margin-bottom: 1mm; }
+  .flow span { align-self: center; color: var(--gold); font-weight: 700; }
+  .note { font-size: 9pt; color: var(--muted); }
+  .cover { height: 255mm; display: flex; flex-direction: column; justify-content: space-between; }
+  .cover .brand { color: var(--gold); font-weight: 700; font-size: 22pt; letter-spacing: 0.5px; }
+  .cover h1 { font-size: 30pt; margin: 0 0 4mm; }
+  .cover .sub { font-size: 13pt; color: var(--muted); margin-bottom: 10mm; }
+  .cover .meta td { border: none; padding: 1mm 4mm 1mm 0; font-size: 10.5pt; }
+  .cover .meta td:first-child { color: var(--muted); width: 38mm; }
+  .bar { height: 3mm; background: linear-gradient(90deg, var(--green) 70%, var(--gold) 70%); }
+  .math { background: var(--gold-soft); border-left: 3px solid var(--gold); padding: 3mm 4mm; margin: 0 0 4mm; }
+</style>
+</head>
+<body>
+
+<!-- 1. Cover -->
+<section class="page cover">
+  <div>
+    <div class="brand">Feenicks1</div>
+    <div class="bar" style="margin:6mm 0 30mm"></div>
+    <h1>Backend progress report</h1>
+    <div class="sub">What has been built behind the app, how it is protected, and what we need from you next</div>
+    <table class="meta">
+      <tr><td>Prepared for</td><td>The CEO, Feenicks1 Solutions Ltd</td></tr>
+      <tr><td>Prepared by</td><td>The founder (backend lead)</td></tr>
+      <tr><td>Date</td><td>26 December 2026</td></tr>
+      <tr><td>Work covered</td><td>23 to 25 December 2026, steps 1 to 3 and staff tools</td></tr>
+      <tr><td>Security standard</td><td>OWASP Top 10 (2025), aiming at OWASP ASVS Level 2</td></tr>
+    </table>
+  </div>
+  <p class="note">Confidential: for Feenicks1 management. The full technical detail is in the project's <code>docs/</code> folder on GitHub (build log, security checklist, decisions).</p>
+</section>
+
+<!-- 2. Summary -->
+<section class="page">
+  <h2>1. Summary</h2>
+  <div class="simple"><b>In simple words:</b> the app's screens were already finished. They are what customers see. Since 23 December we have built the <b>backend</b>: the part on our own server that decides who is logged in, stores accounts safely, checks identity, and keeps a record of everything. Customers will not see any change in design. Real money is not switched on yet.</div>
+
+  <div class="figures">
+    <div class="figure"><div class="n">8</div><div class="l">database changes, each reviewed before it went live</div></div>
+    <div class="figure"><div class="n">145</div><div class="l">automatic tests, all passing</div></div>
+    <div class="figure"><div class="n">42 / 42</div><div class="l">privacy checks passed on the live database</div></div>
+    <div class="figure"><div class="n">0</div><div class="l">changes to the app's design</div></div>
+  </div>
+
+  <h3>What is ready today</h3>
+  <ul>
+    <li><b>Real customer accounts:</b> sign-up with an email code, log-in, two-step login with an authenticator app, password reset, and a 4-digit PIN checked on the server.</li>
+    <li><b>Identity checks (KYC):</b> Ghana Card photos, selfie and profile saved in private storage, then checked by a Feenicks1 reviewer.</li>
+    <li><b>Staff tools:</b> a separate staff log-in with two-step every time, and a page where reviewers approve or reject ID checks.</li>
+    <li><b>Automatic ID checking with Smile ID:</b> built and ready, but switched off until we receive Smile ID's test keys.</li>
+    <li><b>Security:</b> every feature built against the OWASP Top 10, the world's best-known checklist of web security risks (section 3).</li>
+    <li><b>Documentation:</b> plain-English guides, an API reference for future developers, and a dated build log of every change.</li>
+  </ul>
+
+  <h3>What is not built yet</h3>
+  <ul>
+    <li>Money: deposits by Mobile Money, the ledger of balances, returns and withdrawals. This waits for the payment provider decision (Paystack or Hubtel) and the regulatory items in section 7.</li>
+    <li>Real emails from our own address (needs an email provider and the company domain).</li>
+  </ul>
+  <p class="note">The public demo at feenicksoneltd.vercel.app still runs in "demo mode", where accounts live on the phone. The real backend switches on only when we turn demo mode off. The server refuses to start in production with demo mode on, so this can't be forgotten.</p>
+</section>
+
+<!-- 3. What was built -->
+<section class="page">
+  <h2>2. What was built, step by step</h2>
+  <table>
+    <tr><th style="width:24%">Step</th><th>What it does for the business</th><th style="width:15%">Status</th></tr>
+    <tr><td><b>1. Foundations</b></td><td>The common rules every request goes through: a safety check on the server's settings, protection against fake requests, size and format checks on all input, limits on repeated tries, and an audit log that cannot be edited or deleted.</td><td><span class="tag done">Live</span></td></tr>
+    <tr><td><b>2. Accounts</b></td><td>Sign-up, email code, log-in, two-step login, password reset, the PIN with a 5-try lock, "remember this device" for 30 days, Forgot PIN by email, and "who is logged in" for every screen.</td><td><span class="tag done">Live</span></td></tr>
+    <tr><td><b>3. Identity (KYC)</b></td><td>Investment goals, profile, Ghana Card front and back, selfie and risk profile. Photos go to private storage. Each check waits for a reviewer, and money stays locked until it is approved. The order is enforced by the server: nobody can skip a step.</td><td><span class="tag done">Live</span></td></tr>
+    <tr><td><b>Sign-up order</b></td><td>"Fill your profile" moved before the ID check, so an automatic checker can compare the name with the card. The same screens and wording, only in a new order.</td><td><span class="tag done">Live</span></td></tr>
+    <tr><td><b>Smile ID</b></td><td>Automatic Ghana Card check, face match and "live person" check, with results sent back to us securely. Anything unclear goes to a human reviewer.</td><td><span class="tag off">Built, off</span></td></tr>
+    <tr><td><b>Staff accounts</b></td><td>Staff accounts are kept apart from customer accounts. Staff log in at a separate address, enter a two-step code every time, and are logged out after 15 idle minutes. Roles (e.g. "KYC reviewer") are given and removed with a record kept.</td><td><span class="tag done">Live</span></td></tr>
+    <tr><td><b>Review page</b></td><td>Reviewers see waiting ID checks, oldest first, with details beside the photos. They approve, or reject with a reason for the customer. A reviewer can never decide their own check.</td><td><span class="tag done">Live</span></td></tr>
+    <tr><td><b>Documentation</b></td><td>Eight plain-English guides, a word list, an API reference (39 addresses) checked by an automatic test, and the build log.</td><td><span class="tag done">Done</span></td></tr>
+  </table>
+
+  <h3>How a request travels</h3>
+  <div class="flow">
+    <div><b>Phone</b>The customer taps a button. The phone is never trusted: it can be changed by its owner.</div><span>&rarr;</span>
+    <div><b>Our server</b>Checks the request came from our app, the input is valid, the person is logged in (with two-step and PIN where needed), and tries are within limits.</div><span>&rarr;</span>
+    <div><b>Database (Supabase)</b>Checks again: each customer can read only their own rows. Every important action is written to the audit log.</div>
+  </div>
+  <p class="note">Why two checks? If one ever has a mistake, the other still says no. This "defence in depth" is what banks and regulators expect.</p>
+</section>
+
+<!-- 4. OWASP -->
+<section class="page">
+  <h2>3. Security: built to the OWASP Top 10</h2>
+  <div class="simple"><b>In simple words:</b> OWASP is a worldwide non-profit of security experts. Its "Top 10" lists the ten most common ways web apps get hacked. We checked every feature against all ten <b>while building it</b>, not afterwards, and recorded the proof in the project's security checklist.</div>
+  <table>
+    <tr><th style="width:27%">OWASP risk (2025)</th><th>What we did</th></tr>
+    <tr><td><b>A01</b> Broken access control<br><span class="note">seeing or changing someone else's data</span></td><td>Every request is checked on the server and again in the database. Customers read only their own rows. Staff pages need a role and two-step, and customer and staff accounts are kept apart. Proved by 42 live privacy checks.</td></tr>
+    <tr><td><b>A02</b> Security misconfiguration</td><td>The server refuses to start in production with demo mode on, missing keys, or a secret key in the wrong place. Private data is never cached. Staff pages are hidden from search engines.</td></tr>
+    <tr><td><b>A03</b> Software supply chain</td><td>Few outside libraries, all with exact versions locked. Outside services sit behind our own code, so one can be replaced.</td></tr>
+    <tr><td><b>A04</b> Cryptographic failures</td><td>PINs hashed with <b>Argon2id</b> (section 4). "Remember this device" cookies are sealed with a secret signature. One-time codes are stored only as fingerprints and expire. All traffic is encrypted (HTTPS).</td></tr>
+    <tr><td><b>A05</b> Injection</td><td>Every input is checked against a strict format and size. Photos must be real JPEG, PNG or WebP files, at most 3 MB, and are stored under our own names.</td></tr>
+    <tr><td><b>A06</b> Insecure design</td><td>Abuse cases (stolen phone, stolen cookie, two tries at once) are written down before coding. Steps open only in order. The server works out risk scores, never the phone.</td></tr>
+    <tr><td><b>A07</b> Authentication failures</td><td>Two-step login on by default. The PIN locks after 5 wrong tries. Limits on log-in, codes and resets. Secure cookies. A password reset logs out every device.</td></tr>
+    <tr><td><b>A08</b> Integrity failures</td><td>Messages from Smile ID are checked by signature and age, and counted only once.</td></tr>
+    <tr><td><b>A09</b> Logging and alerting</td><td>An audit log of every security and identity action that nobody can edit or delete, not even our own code. Passwords, PINs and codes are never written to it.</td></tr>
+    <tr><td><b>A10</b> Mishandling exceptional conditions</td><td>"Fail closed": when anything is unclear or broken, the answer is no. Customers see a calm message, never technical codes.</td></tr>
+  </table>
+  <p class="note">Honest limits: this is our own checking, not an outside audit. Before real money we recommend an independent penetration test (an outside firm trying to break in), which regulators and banks will expect.</p>
+</section>
+
+<!-- 5. Argon2id -->
+<section class="page">
+  <h2>4. Why the PIN uses Argon2id</h2>
+  <div class="simple"><b>In simple words:</b> we never store anyone's PIN. We store a scrambled version (a "hash") that can't be turned back into the PIN. When the customer types their PIN, we scramble it the same way and compare. <b>Argon2id</b> is the scrambling method OWASP recommends first for passwords and PINs.</div>
+
+  <h3>The problem with a 4-digit PIN</h3>
+  <p>A 4-digit PIN has only <b>10,000 possible values</b> (0000 to 9999). If a criminal ever got a copy of the stored hashes, they could simply try all 10,000.</p>
+  <div class="math">
+    <b>Worked example.</b> With a fast, ordinary hash (like SHA-256), a normal graphics card can try billions of guesses per second, so all 10,000 PINs take <b>far less than a second</b>.<br>
+    With Argon2id at our settings, <b>every single guess</b> must use <b>19 MB of memory</b> and pass over it twice. That makes each guess thousands of times more expensive, and it stops a graphics card from running thousands of guesses side by side, because it runs out of memory.
+  </div>
+
+  <h3>Why Argon2id and not something else</h3>
+  <table>
+    <tr><th style="width:22%">Method</th><th>Why we did or didn't use it</th></tr>
+    <tr><td><b>Argon2id</b> (chosen)</td><td>Winner of the international Password Hashing Competition (2015) and OWASP's first choice. It is "memory-hard", so specialised cracking hardware gains little. We use OWASP's recommended settings: 19 MiB of memory, 2 passes, and a unique random "salt" per PIN, so two customers with the same PIN get different hashes.</td></tr>
+    <tr><td>bcrypt</td><td>Good and widely used, but it uses little memory, so graphics cards crack it faster. OWASP now lists it as a fallback.</td></tr>
+    <tr><td>SHA-256 / MD5</td><td>Built to be fast, which is exactly wrong for passwords and PINs. Never used for this.</td></tr>
+  </table>
+
+  <h3>Argon2id is one of three locks on the PIN</h3>
+  <p>Because a PIN is so short, no hashing method alone is enough. We added two more locks, so a criminal would need to beat all three:</p>
+  <ul>
+    <li><b>Nobody can read the hash,</b> not even the customer it belongs to. Only our server can. So a stolen login can't be used to download it and guess offline.</li>
+    <li><b>5 wrong tries lock the PIN on the server.</b> The count and the lock happen in one database step, so two tries sent at the same moment can't sneak past.</li>
+    <li><b>Argon2id</b> makes guessing slow and costly even if the other two locks ever failed.</li>
+  </ul>
+  <p>Money actions (from step 4) will also ask for the PIN entered <b>in the last 5 minutes</b>, on top of two-step login.</p>
+</section>
+
+<!-- 6. Proof -->
+<section class="page">
+  <h2>5. How we know it works</h2>
+  <table>
+    <tr><th style="width:30%">Check</th><th>Result</th></tr>
+    <tr><td><b>Automatic tests</b></td><td>145 tests run on every change and all pass. They cover the login rules, PIN lock, input checks, device cookies, staff rules and sign-up order.</td></tr>
+    <tr><td><b>Live privacy check</b></td><td>Two throwaway test customers on the real database try to read and change each other's data and the staff-only data. <b>42 of 42</b> attempts were refused. The test accounts were then deleted.</td></tr>
+    <tr><td><b>Live run of sign-up</b></td><td>A test customer went through goals, profile, Ghana Card, selfie and "You're all set" on the real server. Attempts to jump ahead (e.g. set a PIN before the ID check) were refused.</td></tr>
+    <tr><td><b>Live run of staff review</b></td><td>A test staff member logged in with two-step, opened a waiting ID check, and approved it. The customer log-in refused the staff account and the staff log-in refused the customer. An expired staff session was sent back to log-in.</td></tr>
+    <tr><td><b>Build, lint and type checks</b></td><td>Clean on every change. The app's design is unchanged in demo mode, checked in the browser.</td></tr>
+    <tr><td><b>Review before going live</b></td><td>Each of the 8 database changes was read and approved before it was applied.</td></tr>
+  </table>
+
+  <h3>Problems found and fixed on the way</h3>
+  <ul>
+    <li>Our server's own key had no rights on the new tables, so real mode would have failed everywhere. The privacy check caught it, and we granted exactly the rights the code needs, no more.</li>
+    <li>Error references such as "(ref 4K4QHJPW)" were showing to customers. They are now kept only in logs for support.</li>
+    <li>Each problem is recorded with its cause, its fix and the guard that stops it returning, in the project's "challenges and fixes" guide.</li>
+  </ul>
+</section>
+
+<!-- 7. Next -->
+<section class="page">
+  <h2>6. What comes next</h2>
+  <table>
+    <tr><th style="width:26%">Next build</th><th>What it needs</th></tr>
+    <tr><td><b>Smile ID switched on</b></td><td>Smile ID sandbox (test) keys, then a full test on a phone before going live.</td></tr>
+    <tr><td><b>Step 4: money</b></td><td>The ledger (every cedi recorded twice, so balances always add up), Mobile Money deposits and confirmations. Needs the payment provider chosen.</td></tr>
+    <tr><td><b>Step 5: returns and withdrawals</b></td><td>Withdrawals with PIN and two-step, approval for large amounts by a second person, and statements.</td></tr>
+    <tr><td><b>Later</b></td><td>Notifications, documents, the full staff console and daily reconciliation with the bank and provider.</td></tr>
+  </table>
+
+  <h2 style="margin-top:8mm">7. Decisions we need from you</h2>
+  <table>
+    <tr><th style="width:4%">#</th><th>Decision</th><th style="width:28%">Why it matters</th></tr>
+    <tr><td>1</td><td><b>Smile ID account and sandbox keys</b> (and the data-processing agreement under Ghana's Data Protection Act)</td><td>Turns on automatic ID checks</td></tr>
+    <tr><td>2</td><td><b>Payment provider:</b> Paystack or Hubtel</td><td>Unblocks step 4, money</td></tr>
+    <tr><td>3</td><td><b>SEC licence</b> status and the <b>custodian bank</b> that holds client money</td><td>Required before real money</td></tr>
+    <tr><td>4</td><td><b>How returns are shown:</b> declared monthly rates or a daily fund price (NAV). Rates of 5 to 12% a month must be backed by real investments and approved by the regulator</td><td>The biggest regulatory risk</td></tr>
+    <tr><td>5</td><td><b>Withdrawals:</b> the minimum amount, the waiting days, and the amount above which a second person must approve</td><td>Needed for step 5</td></tr>
+    <tr><td>6</td><td><b>Email sender and company domain</b> (e.g. no-reply@our-domain)</td><td>Real emails from Feenicks1</td></tr>
+    <tr><td>7</td><td>The <b>company registration number and registered address</b> for the app's legal pages</td><td>Legal pages</td></tr>
+    <tr><td>8</td><td>Who the <b>first ID reviewers</b> are, besides the founder</td><td>Staff access</td></tr>
+  </table>
+  <p class="note">Full list with background: <code>docs/4-decisions.md</code>. Progress diary: <code>docs/build-log.md</code>. Security proof: <code>docs/3-security-owasp.md</code>.</p>
+</section>
+
+</body>
+</html>

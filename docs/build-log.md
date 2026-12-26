@@ -7,6 +7,20 @@ Newest first. One entry per change.
 
 ---
 
+## 26 Dec 2026: progress report for the CEO (PDF)
+
+- **What:** `docs/reports/2026-12-26-ceo-backend-report.pdf` (7 pages) and
+  its source `…report.html`. It covers what was built in steps 1 to 3 and
+  the staff tools, the OWASP Top 10 (2025) table, why the PIN uses Argon2id,
+  the checks (145 tests, privacy 42/42, live runs), next steps and the
+  decisions needed from the CEO.
+- **Why:** the CEO asked for a summary of the work so far.
+- **How to rebuild it:** print the HTML to PDF with a browser (Edge or Chrome,
+  "Save as PDF", A4, no headers and footers).
+- **Code changed:** none.
+
+---
+
 ## 25 Dec 2026: staff accounts and the staff log-in (`/ops/login`), migration 8
 
 - **Why:** the founder asked for staff access "like the real thing", in the
