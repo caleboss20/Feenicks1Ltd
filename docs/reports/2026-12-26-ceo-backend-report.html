@@ -88,14 +88,14 @@
     <li><b>Real customer accounts:</b> sign-up with an email code, log-in, two-step login with an authenticator app, password reset, and a 4-digit PIN checked on the server.</li>
     <li><b>Identity checks (KYC):</b> Ghana Card photos, selfie and profile saved in private storage, then checked by a Feenicks1 reviewer.</li>
     <li><b>Staff tools:</b> a separate staff log-in with two-step every time, and a page where reviewers approve or reject ID checks.</li>
-    <li><b>Automatic ID checking with Smile ID:</b> built and ready, but switched off until we receive Smile ID's test keys.</li>
-    <li><b>Security:</b> every feature built against the OWASP Top 10, the world's best-known checklist of web security risks (section 3).</li>
+    <li><b>Automatic ID checking with Smile ID:</b> our side is built but <b>on hold</b>, switched off. It needs a Smile ID contract and test keys from the company first (section 3).</li>
+    <li><b>Security:</b> every feature built against the OWASP Top 10, the world's best-known checklist of web security risks (section 4).</li>
     <li><b>Documentation:</b> plain-English guides, an API reference for future developers, and a dated build log of every change.</li>
   </ul>
 
   <h3>What is not built yet</h3>
   <ul>
-    <li>Money: deposits by Mobile Money, the ledger of balances, returns and withdrawals. This waits for the payment provider decision (Paystack or Hubtel) and the regulatory items in section 7.</li>
+    <li>Money: deposits by Mobile Money, the ledger of balances, returns and withdrawals. This waits for the payment provider decision (Paystack or Hubtel) and the regulatory items in section 8.</li>
     <li>Real emails from our own address (needs an email provider and the company domain).</li>
   </ul>
   <p class="note">The public demo at feenicksoneltd.vercel.app still runs in "demo mode", where accounts live on the phone. The real backend switches on only when we turn demo mode off. The server refuses to start in production with demo mode on, so this can't be forgotten.</p>
@@ -125,16 +125,56 @@
   <p class="note">Why two checks? If one ever has a mistake, the other still says no. This "defence in depth" is what banks and regulators expect.</p>
 </section>
 
+<!-- KYC and Smile ID -->
+<section class="page">
+  <h2>3. Identity checks (KYC) and Smile ID: the honest picture</h2>
+  <div class="simple"><b>In simple words:</b> today, a <b>person at Feenicks1</b> checks every new customer's Ghana Card and selfie by eye. That works for a small start. To grow safely, we need <b>Smile ID</b> to check them automatically. Our side of Smile ID is built, but it is <b>on hold</b> until the company signs up with Smile ID and gives us the keys.</div>
+
+  <h3>Works today: checking by a person</h3>
+  <ul>
+    <li>The customer sends their Ghana Card (front and back) and a selfie. The photos go to private storage that customers can't open.</li>
+    <li>A Feenicks1 reviewer opens the check on the staff page, compares the photos with the details, then approves, or rejects with a reason.</li>
+    <li>The customer carries on setting up their PIN and two-step meanwhile. Money stays locked until the ID is approved.</li>
+  </ul>
+
+  <h3>What checking by a person can't do (the gaps today)</h3>
+  <table>
+    <tr><th style="width:42%">Gap</th><th>Risk</th></tr>
+    <tr><td>No check that the Ghana Card is <b>genuine</b></td><td>A good fake card or an edited photo can pass the human eye</td></tr>
+    <tr><td>No proof the selfie is a <b>live person</b></td><td>Someone can hold up a photo of another person</td></tr>
+    <tr><td>No check against the <b>NIA</b> (national ID) database</td><td>We can't confirm the card belongs to a real, valid record</td></tr>
+    <tr><td>No <b>sanctions and PEP</b> screening (anti-money-laundering lists)</td><td>A listed person could open an account. Regulators expect this screening</td></tr>
+    <tr><td>No screen yet telling a <b>rejected</b> customer what to redo</td><td>The customer is stuck until we build it (a small design job)</td></tr>
+    <tr><td><b>No reviewer account set up yet</b>; only one planned reviewer</td><td>Checks would wait. The backend developer's staff account is being set up now</td></tr>
+  </table>
+  <p class="note">Our advice: checking by a person is fine for a small pilot, but we should not open accounts to the public at scale, or take real money, on it alone.</p>
+
+  <h3 style="page-break-before:always;margin-top:0">On hold: Smile ID, and what it is waiting for</h3>
+  <p><b>Already built on our side (switched off):</b> the secure connection to Smile ID, receiving its results, checking that results really come from Smile ID, and showing its verdict to the reviewer. Customers see no change until we switch it on.</p>
+  <table>
+    <tr><th style="width:4%">#</th><th>Step</th><th style="width:22%">Who</th></tr>
+    <tr><td>1</td><td>Contact Smile ID and ask them to enable <b>Ghana Document Verification</b> (card genuine, face match, live person) and <b>AML monitoring</b> (sanctions and PEP lists)</td><td><b>CEO</b></td></tr>
+    <tr><td>2</td><td>Sign the contract, agree the <b>price per check</b>, and sign a <b>data-processing agreement</b> (Ghana's Data Protection Act)</td><td><b>CEO</b></td></tr>
+    <tr><td>3</td><td>Send us the <b>sandbox (test) keys</b>. The sandbox account is free</td><td><b>CEO</b></td></tr>
+    <tr><td>4</td><td>Add the consent screen and Smile ID's live camera to our selfie screen (in our colours)</td><td>Backend developer</td></tr>
+    <tr><td>5</td><td>Approve the <b>consent wording</b> with a lawyer</td><td>CEO + lawyer</td></tr>
+    <tr><td>6</td><td>Agree the rules: "clear" approves automatically, "attention" goes to a reviewer, "block" is rejected after a reviewer confirms</td><td>CEO + backend developer</td></tr>
+    <tr><td>7</td><td>Test the whole flow on a phone with Smile ID's test identities</td><td>Backend developer</td></tr>
+    <tr><td>8</td><td>Receive the <b>live keys</b> and switch it on. Staff review stays as the backup when Smile ID is down</td><td>CEO, then us</td></tr>
+  </table>
+  <p class="note">Coming later, if wanted: checking the card number with the NIA through Smile ID. Smile ID offers this for Ghana only on request, and our screens would need a new field for the Ghana Card number, which is a design change.</p>
+</section>
+
 <!-- 4. OWASP -->
 <section class="page">
-  <h2>3. Security: built to the OWASP Top 10</h2>
+  <h2>4. Security: built to the OWASP Top 10</h2>
   <div class="simple"><b>In simple words:</b> OWASP is a worldwide non-profit of security experts. Its "Top 10" lists the ten most common ways web apps get hacked. We checked every feature against all ten <b>while building it</b>, not afterwards, and recorded the proof in the project's security checklist.</div>
   <table>
     <tr><th style="width:27%">OWASP risk (2025)</th><th>What we did</th></tr>
     <tr><td><b>A01</b> Broken access control<br><span class="note">seeing or changing someone else's data</span></td><td>Every request is checked on the server and again in the database. Customers read only their own rows. Staff pages need a role and two-step, and customer and staff accounts are kept apart. Proved by 42 live privacy checks.</td></tr>
     <tr><td><b>A02</b> Security misconfiguration</td><td>The server refuses to start in production with demo mode on, missing keys, or a secret key in the wrong place. Private data is never cached. Staff pages are hidden from search engines.</td></tr>
     <tr><td><b>A03</b> Software supply chain</td><td>Few outside libraries, all with exact versions locked. Outside services sit behind our own code, so one can be replaced.</td></tr>
-    <tr><td><b>A04</b> Cryptographic failures</td><td>PINs hashed with <b>Argon2id</b> (section 4). "Remember this device" cookies are sealed with a secret signature. One-time codes are stored only as fingerprints and expire. All traffic is encrypted (HTTPS).</td></tr>
+    <tr><td><b>A04</b> Cryptographic failures</td><td>PINs hashed with <b>Argon2id</b> (section 5). "Remember this device" cookies are sealed with a secret signature. One-time codes are stored only as fingerprints and expire. All traffic is encrypted (HTTPS).</td></tr>
     <tr><td><b>A05</b> Injection</td><td>Every input is checked against a strict format and size. Photos must be real JPEG, PNG or WebP files, at most 3 MB, and are stored under our own names.</td></tr>
     <tr><td><b>A06</b> Insecure design</td><td>Abuse cases (stolen phone, stolen cookie, two tries at once) are written down before coding. Steps open only in order. The server works out risk scores, never the phone.</td></tr>
     <tr><td><b>A07</b> Authentication failures</td><td>Two-step login on by default. The PIN locks after 5 wrong tries. Limits on log-in, codes and resets. Secure cookies. A password reset logs out every device.</td></tr>
@@ -147,7 +187,7 @@
 
 <!-- 5. Argon2id -->
 <section class="page">
-  <h2>4. Why the PIN uses Argon2id</h2>
+  <h2>5. Why the PIN uses Argon2id</h2>
   <div class="simple"><b>In simple words:</b> we never store anyone's PIN. We store a scrambled version (a "hash") that can't be turned back into the PIN. When the customer types their PIN, we scramble it the same way and compare. <b>Argon2id</b> is the scrambling method OWASP recommends first for passwords and PINs.</div>
 
   <h3>The problem with a 4-digit PIN</h3>
@@ -177,7 +217,7 @@
 
 <!-- 6. Proof -->
 <section class="page">
-  <h2>5. How we know it works</h2>
+  <h2>6. How we know it works</h2>
   <table>
     <tr><th style="width:30%">Check</th><th>Result</th></tr>
     <tr><td><b>Automatic tests</b></td><td>145 tests run on every change and all pass. They cover the login rules, PIN lock, input checks, device cookies, staff rules and sign-up order.</td></tr>
@@ -198,7 +238,7 @@
 
 <!-- 7. Next -->
 <section class="page">
-  <h2>6. What comes next</h2>
+  <h2>7. What comes next</h2>
   <table>
     <tr><th style="width:26%">Next build</th><th>What it needs</th></tr>
     <tr><td><b>Smile ID switched on</b></td><td>Smile ID sandbox (test) keys, then a full test on a phone before going live.</td></tr>
@@ -207,7 +247,7 @@
     <tr><td><b>Later</b></td><td>Notifications, documents, the full staff console and daily reconciliation with the bank and provider.</td></tr>
   </table>
 
-  <h2 style="margin-top:8mm">7. Decisions we need from you</h2>
+  <h2 style="margin-top:8mm">8. Decisions we need from you</h2>
   <table>
     <tr><th style="width:4%">#</th><th>Decision</th><th style="width:28%">Why it matters</th></tr>
     <tr><td>1</td><td><b>Smile ID account and sandbox keys</b> (and the data-processing agreement under Ghana's Data Protection Act)</td><td>Turns on automatic ID checks</td></tr>
